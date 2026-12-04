@@ -42,14 +42,14 @@ void main() {
         );
 
     final first = make();
-    expect(first.read(appSettingsProvider).themeMode, ThemeMode.system);
+    expect(first.read(appSettingsProvider).themeMode, ThemeMode.dark);
     expect(first.read(appSettingsProvider).autoplayNext, isTrue);
-    await first.read(appSettingsProvider.notifier).setThemeMode(ThemeMode.dark);
+    await first.read(appSettingsProvider.notifier).setThemeMode(ThemeMode.light);
     await first.read(appSettingsProvider.notifier).setAutoplayNext(false);
     first.dispose();
 
     final second = make();
-    expect(second.read(appSettingsProvider).themeMode, ThemeMode.dark);
+    expect(second.read(appSettingsProvider).themeMode, ThemeMode.light);
     expect(second.read(appSettingsProvider).autoplayNext, isFalse);
     second.dispose();
   });

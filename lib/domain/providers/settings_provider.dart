@@ -11,10 +11,11 @@ final sharedPrefsProvider = Provider<SharedPreferences>(
 
 class AppSettings {
   const AppSettings({
-    this.themeMode = ThemeMode.system,
+    this.themeMode = ThemeMode.dark,
     this.autoplayNext = true,
   });
 
+  /// مظهر التطبيق — الداكن افتراضياً
   final ThemeMode themeMode;
 
   /// تشغيل الدرس التالي تلقائياً عند انتهاء الدرس الحالي
@@ -38,7 +39,7 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
           AppSettings(
             themeMode:
                 ThemeMode.values.asNameMap()[_prefs.getString(_themeKey)] ??
-                    ThemeMode.system,
+                    const AppSettings().themeMode,
             autoplayNext: _prefs.getBool(_autoplayKey) ?? true,
           ),
         );
