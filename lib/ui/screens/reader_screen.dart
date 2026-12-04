@@ -9,6 +9,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
 import 'package:flutter/material.dart';
@@ -416,10 +417,12 @@ class _ReaderState extends ConsumerState<_Reader> {
     );
   }
 
-  /// المحدد الآن داخل فقرة واحدة: (عنصر، بداية، نهاية) في النص الأصلي،
-  /// موسَّعاً إلى كلمات كاملة. إن امتد على فقرات فالأولى منها.
-  (int, int, int)? _selectedRange() {
+  /// المحدد الآن في كل فقرة يمتد عليها، بالترتيب. العناوين وعلامات
+  /// «فصل» لا تدخل فيه
+  List<(int, int, int)> _selectedRanges() {
+    final ranges = <(int, int, int)>[];
     for (final i in _selections.keys.toList()..sort()) {
+      if (widget.index.items[i].kind != ReaderItemKind.paragraph) continue;
       final notifier = _selections[i]!;
       if (!notifier.registered) continue;
       final range = notifier.selection.range;
@@ -433,9 +436,9 @@ class _ReaderState extends ConsumerState<_Reader> {
         displayToOriginal(text, runs, a),
         displayToOriginal(text, runs, b - 1) + 1,
       );
-      if (end > start) return (i, start, end);
+      if (end > start) ranges.add((i, start, end));
     }
-    return null;
+    return ranges;
   }
 
   /// الحديث أو الآية حول آخر ضغطة، إن كانت داخل أحدهما
@@ -449,32 +452,100 @@ class _ReaderState extends ConsumerState<_Reader> {
   }
 
   List<ContextMenuButtonItem> _markButtons(SelectableRegionState region) {
-    final selected = _selectedRange();
+    final ranges = _selectedRanges();
+    final selected = ranges.isEmpty ? null : ranges.first;
     final quote = _quoteAtPress();
-    void run(int item, int start, int end) {
+    void run(void Function() action) {
       region.hideToolbar();
       region.clearSelection();
-      _addMark(item, start, end);
+      action();
     }
 
+    final quoteDiffers = quote != null &&
+        (selected == null ||
+            selected.$1 != quote.$1 ||
+            selected.$2 != quote.$2.start ||
+            selected.$3 != quote.$2.end);
+    final what = quote?.$2.kind == RunKind.quran ? 'الآية' : 'الحديث';
+    // كلمة واحدة (ضغطة مطوّلة) لا تُشارك صورةً: يبقى «مشاركة الحديث»
+    // ظاهراً في الشريط بدل أن ينزل إلى القائمة الإضافية
+    final severalWords = ranges.length > 1 ||
+        selected != null &&
+            widget.index.items[selected.$1].text
+                .substring(selected.$2, selected.$3)
+                .contains(RegExp(r'\s'));
     return [
       if (selected != null)
         ContextMenuButtonItem(
           label: 'ضع علامة',
-          onPressed: () => run(selected.$1, selected.$2, selected.$3),
+          onPressed: () =>
+              run(() => _addMark(selected.$1, selected.$2, selected.$3)),
         ),
-      if (quote != null &&
-          (selected == null ||
-              selected.$1 != quote.$1 ||
-              selected.$2 != quote.$2.start ||
-              selected.$3 != quote.$2.end))
+      if (severalWords)
         ContextMenuButtonItem(
-          label: quote.$2.kind == RunKind.quran
-              ? 'علامة على الآية'
-              : 'علامة على الحديث',
-          onPressed: () => run(quote.$1, quote.$2.start, quote.$2.end),
+          label: 'مشاركة كصورة',
+          onPressed: () => run(() => _shareQuote(ranges)),
         ),
+      if (quoteDiffers) ...[
+        ContextMenuButtonItem(
+          label: 'علامة على $what',
+          onPressed: () =>
+              run(() => _addMark(quote.$1, quote.$2.start, quote.$2.end)),
+        ),
+        ContextMenuButtonItem(
+          label: 'مشاركة $what',
+          onPressed: () => run(
+            () => _shareQuote([(quote.$1, quote.$2.start, quote.$2.end)]),
+          ),
+        ),
+      ],
     ];
+  }
+
+  /// يفتح معاينة صورة الاقتباس ثم يشاركها. [ranges]: (عنصر، بداية، نهاية)
+  /// لكل فقرة بالترتيب. الطويل يُقصَّر عند نحو 900 حرف في المجموع
+  void _shareQuote(List<(int, int, int)> ranges) {
+    if (ranges.isEmpty) return;
+    final book = widget.index.book;
+    final settings = ref.read(readerSettingsProvider);
+    const budget = 900;
+    var used = 0;
+    final paragraphs = <List<TextRun>>[];
+    for (final (item, start, end) in ranges) {
+      final left = budget - used;
+      if (left < 40) {
+        // لم يبق متسع لفقرة أخرى: علامة الحذف في آخر ما ظهر
+        paragraphs.last.add(TextRun(RunKind.plain, ' …', end, end));
+        break;
+      }
+      final it = widget.index.items[item];
+      final section = book.sections[it.section];
+      final quote = quoteRuns(
+        it.text,
+        start,
+        end,
+        speech: [
+          for (final m in section.marksIn(it.paragraph)) (m.start, m.end),
+        ],
+        tashkeel: settings.tashkeel,
+        max: left,
+      );
+      paragraphs.add(quote.runs);
+      used += quote.runs.fold<int>(0, (n, r) => n + r.text.length);
+      if (quote.truncated) break;
+    }
+    final (firstItem, firstStart, _) = ranges.first;
+    final first = widget.index.items[firstItem];
+    showQuoteShareSheet(
+      context,
+      paragraphs: paragraphs,
+      title: book.title,
+      // بلا سنتي الميلاد والوفاة
+      author: book.author.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim(),
+      page: book.sections[first.section].pageAt(first.paragraph, firstStart),
+      section: book.sections[first.section].title,
+      font: settings.font,
+    );
   }
 
   Future<void> _addMark(int item, int start, int end) async {

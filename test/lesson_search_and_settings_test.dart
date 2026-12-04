@@ -44,7 +44,9 @@ void main() {
     final first = make();
     expect(first.read(appSettingsProvider).themeMode, ThemeMode.dark);
     expect(first.read(appSettingsProvider).autoplayNext, isTrue);
-    await first.read(appSettingsProvider.notifier).setThemeMode(ThemeMode.light);
+    await first
+        .read(appSettingsProvider.notifier)
+        .setThemeMode(ThemeMode.light);
     await first.read(appSettingsProvider.notifier).setAutoplayNext(false);
     first.dispose();
 

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// نوع المقطع داخل فقرة من الكتاب — يحدد لونه في القارئ
@@ -149,6 +150,38 @@ List<TextRun> paragraphRuns(
     start = i;
   }
   return runs;
+}
+
+/// مقاطع جزء [start, end) من فقرة، بألوانه كما في الفقرة كاملة — فاقتباس
+/// يبدأ داخل حديث يبقى بلون الحديث. يُقصَّر عند كلمة إن جاوز [max] حرفاً
+/// ويُضاف «…»؛ [truncated] يخبر بذلك.
+({List<TextRun> runs, bool truncated}) quoteRuns(
+  String text,
+  int start,
+  int end, {
+  Iterable<(int, int)> speech = const [],
+  bool tashkeel = true,
+  int max = 900,
+}) {
+  var s = start.clamp(0, text.length);
+  var e = end.clamp(s, text.length);
+  var truncated = false;
+  if (e - s > max) {
+    final cut = text.lastIndexOf(' ', s + max);
+    e = cut > s + max ~/ 2 ? cut : s + max;
+    truncated = true;
+  }
+  final runs = <TextRun>[];
+  for (final r in paragraphRuns(text, speech: speech)) {
+    final a = math.max(r.start, s);
+    final b = math.min(r.end, e);
+    if (a >= b) continue;
+    var piece = text.substring(a, b);
+    if (!tashkeel && r.kind != RunKind.quran) piece = stripTashkeel(piece);
+    runs.add(TextRun(r.kind, piece, a, b));
+  }
+  if (truncated) runs.add(TextRun(RunKind.plain, ' …', e, e));
+  return (runs: runs, truncated: truncated);
 }
 
 bool _isDiacritic(String text, int i) => _diacritics.hasMatch(text[i]);
