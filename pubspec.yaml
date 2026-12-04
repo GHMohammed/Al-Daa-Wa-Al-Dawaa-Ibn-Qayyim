@@ -83,3 +83,14 @@ flutter:
           weight: 700
         - asset: assets/fonts/thmanyah-sans-Black.otf
           weight: 900
+
+    # خطوط القراءة البديلة — رخصة SIL OFL 1.1 (assets/reader_fonts/*-OFL.txt)
+    - family: Amiri
+      fonts:
+        - asset: assets/reader_fonts/Amiri-Regular.ttf
+    - family: Noto Naskh Arabic
+      fonts:
+        - asset: assets/reader_fonts/NotoNaskhArabic.ttf
+    - family: Scheherazade New
+      fonts:
+        - asset: assets/reader_fonts/ScheherazadeNew-Regular.ttf

@@ -211,12 +211,14 @@ class ReadingPositionNotifier extends StateNotifier<BookPosition?> {
   }
 
   Future<void> save(BookPosition pos) async {
-    if (pos == state) return;
+    // القارئ يحفظ بعد إغلاقه بإطار؛ قد يكون المزوّد قد أُغلق قبله
+    if (!mounted || pos == state) return;
     state = pos;
     await _persist(await SharedPreferences.getInstance(), pos);
   }
 
-  static Future<void> _persist(SharedPreferences prefs, BookPosition pos) async {
+  static Future<void> _persist(
+      SharedPreferences prefs, BookPosition pos) async {
     await prefs.setStringList(_key, ['${pos.section}', '${pos.paragraph}']);
     await prefs.setInt(readingTextVersionKey, currentBookTextVersion);
   }
@@ -243,6 +245,20 @@ enum ReaderSpacing {
   final double height;
 }
 
+/// خط نص الكتاب. [scale] يقارب الأحجام الظاهرة بين الخطوط عند الحجم نفسه.
+/// لإضافة خط: سجّله في pubspec.yaml ثم أضف قيمة هنا
+enum ReaderFont {
+  thmanyah('ثمانية', 'Thmanyah Sans', 1.0),
+  amiri('أميري', 'Amiri', 1.08),
+  notoNaskh('نوتو نسخ', 'Noto Naskh Arabic', 1.0),
+  scheherazade('شهرزاد', 'Scheherazade New', 1.2);
+
+  const ReaderFont(this.label, this.family, this.scale);
+  final String label;
+  final String family;
+  final double scale;
+}
+
 @immutable
 class ReaderSettings {
   const ReaderSettings({
@@ -250,6 +266,7 @@ class ReaderSettings {
     this.spacing = ReaderSpacing.normal,
     this.theme,
     this.tashkeel = true,
+    this.font = ReaderFont.thmanyah,
   });
 
   static const double minFont = 15;
@@ -264,17 +281,24 @@ class ReaderSettings {
   /// إظهار التشكيل (الحركات) — الآيات تبقى مشكولة دائماً
   final bool tashkeel;
 
+  final ReaderFont font;
+
+  /// حجم نص الكتاب الفعلي بعد معامل الخط
+  double get textSize => fontSize * font.scale;
+
   ReaderSettings copyWith({
     double? fontSize,
     ReaderSpacing? spacing,
     ReaderTheme? theme,
     bool? tashkeel,
+    ReaderFont? font,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
         spacing: spacing ?? this.spacing,
         theme: theme ?? this.theme,
         tashkeel: tashkeel ?? this.tashkeel,
+        font: font ?? this.font,
       );
 }
 
@@ -292,6 +316,7 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   static const _spacing = 'reader_spacing';
   static const _theme = 'reader_theme';
   static const _tashkeel = 'reader_tashkeel';
+  static const _fontKey = 'reader_font';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -305,7 +330,17 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
               state.spacing,
       theme: ReaderTheme.values.where((t) => t.name == theme).firstOrNull,
       tashkeel: prefs.getBool(_tashkeel) ?? state.tashkeel,
+      font: ReaderFont.values
+              .where((f) => f.name == prefs.getString(_fontKey))
+              .firstOrNull ??
+          state.font,
     );
+  }
+
+  Future<void> setFont(ReaderFont font) async {
+    state = state.copyWith(font: font);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_fontKey, font.name);
   }
 
   Future<void> setTashkeel(bool show) async {

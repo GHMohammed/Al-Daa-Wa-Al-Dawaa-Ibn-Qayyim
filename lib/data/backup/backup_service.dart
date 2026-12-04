@@ -34,6 +34,7 @@ abstract final class BackupService {
     'reader_spacing',
     'reader_theme',
     'reader_tashkeel',
+    'reader_font',
   ];
 
   /// موضع القراءة يُستعاد فقط إن لم يكن للمستخدم موضع؛ والبقية لا تُستعاد

@@ -281,9 +281,16 @@ class _ReaderState extends ConsumerState<_Reader> {
   }
 
   void _showSettings(BuildContext context) {
+    // isScrollControlled: بدونه تُقيَّد اللوحة بـ 9/16 من الشاشة فيُقصّ آخرها؛
+    // معه تأخذ ارتفاع محتواها حتى 90% وتتمرّر إن زاد
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+      ),
       builder: (_) => const _SettingsSheet(),
     );
   }
@@ -363,8 +370,7 @@ class _BottomBar extends StatelessWidget {
       builder: (_, i, __) {
         final pos = index.positionAt(i);
         final progress = index.progressOf(pos);
-        final page =
-            index.book.sections[pos.section].pageAt(pos.paragraph);
+        final page = index.book.sections[pos.section].pageAt(pos.paragraph);
         final style = TextStyle(color: pal.muted, fontSize: 11);
         return Container(
           decoration: BoxDecoration(
@@ -486,7 +492,8 @@ class _ItemView extends StatelessWidget {
             textAlign: TextAlign.justify,
             style: TextStyle(
               color: pal.ink,
-              fontSize: size,
+              fontFamily: settings.font.family,
+              fontSize: settings.textSize,
               height: settings.spacing.height,
             ),
           ),
@@ -515,7 +522,7 @@ class _ItemView extends StatelessWidget {
         RunKind.hadith => TextStyle(color: pal.hadith),
         RunKind.speech => TextStyle(color: pal.speech),
         RunKind.reference =>
-          TextStyle(color: pal.reference, fontSize: settings.fontSize * 0.8),
+          TextStyle(color: pal.reference, fontSize: settings.textSize * 0.8),
       };
 }
 
@@ -539,12 +546,13 @@ class _SettingsSheet extends ConsumerWidget {
               style: text.labelMedium?.copyWith(color: colors.textMuted)),
         );
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
         0,
         AppSpacing.lg,
-        AppSpacing.xl,
+        // فوق شريط التنقل في الهاتف
+        AppSpacing.xl + MediaQuery.paddingOf(context).bottom,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -570,6 +578,12 @@ class _SettingsSheet extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
+          label('الخط'),
+          _FontPicker(
+            selected: settings.font,
+            onSelected: notifier.setFont,
+          ),
+          const SizedBox(height: AppSpacing.md),
           label('تباعد الأسطر'),
           SegmentedButton<ReaderSpacing>(
             segments: [
@@ -610,6 +624,82 @@ class _SettingsSheet extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// اختيار خط القراءة — كل بطاقة تعرض عيّنة بالخط نفسه
+class _FontPicker extends StatelessWidget {
+  const _FontPicker({required this.selected, required this.onSelected});
+
+  final ReaderFont selected;
+  final ValueChanged<ReaderFont> onSelected;
+
+  static const _sample = 'الدُّعَاءُ مِنْ أَنْفَعِ الْأَدْوِيَةِ';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final text = Theme.of(context).textTheme;
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: AppSpacing.sm,
+      crossAxisSpacing: AppSpacing.sm,
+      childAspectRatio: 2.3,
+      children: [
+        for (final f in ReaderFont.values)
+          Semantics(
+            button: true,
+            selected: f == selected,
+            label: 'خط ${f.label}',
+            excludeSemantics: true,
+            child: Material(
+              color: f == selected ? colors.accentContainer : null,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                side: BorderSide(
+                  color: f == selected
+                      ? colors.brand
+                      : Theme.of(context).dividerColor,
+                  width: f == selected ? 2 : 1,
+                ),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                onTap: () => onSelected(f),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        _sample,
+                        maxLines: 1,
+                        overflow: TextOverflow.fade,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontFamily: f.family,
+                          fontSize: 16 * f.scale,
+                          height: 1.6,
+                        ),
+                      ),
+                      Text(
+                        f.label,
+                        style:
+                            text.labelSmall?.copyWith(color: colors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
