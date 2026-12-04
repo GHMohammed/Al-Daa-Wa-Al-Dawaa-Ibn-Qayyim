@@ -64,6 +64,7 @@ flutter:
   assets:
     - assets/data/lessons.json
     - assets/data/book.json
+    - assets/data/book_legacy_map.json
     - assets/data/version.json
     - assets/images/app_icon.png
     - assets/images/app_icon_padded.png

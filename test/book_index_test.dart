@@ -22,7 +22,10 @@ void main() {
     expect(book.sections.first.paragraphs, isNotEmpty);
     expect(book.anchors.length, greaterThan(60));
     // نهاية الكتاب الحقيقية
-    expect(book.sections.last.paragraphs.last, contains('آثر حبّه على هواه'));
+    expect(
+      normalizeArabic(book.sections.last.paragraphs.last),
+      contains('اثر حبه علي هواه'),
+    );
     // لا أرقام حواشٍ ولا وسوم HTML
     final all = book.sections.expand((s) => s.paragraphs).join('\n');
     expect(all.contains('<'), isFalse);

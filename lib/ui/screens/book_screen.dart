@@ -219,7 +219,7 @@ class _ContinueReadingCard extends StatelessWidget {
                     Text(
                       fresh
                           ? 'ابدأ القراءة'
-                          : 'أكمل القراءة، ص ${section.page}',
+                          : 'أكمل القراءة، ص ${section.pageAt(pos.paragraph)}',
                       style: text.labelMedium
                           ?.copyWith(color: colors.onHeaderMuted),
                     ),
@@ -377,7 +377,7 @@ class BookSearchDelegate extends SearchDelegate<void> {
             style: text.bodyMedium,
           ),
           subtitle: Text(
-            '${section.title}، ص ${section.page}',
+            '${section.title}، ص ${section.pageAt(hit.position.paragraph)}',
             style: text.labelSmall?.copyWith(color: colors.textMuted),
           ),
           onTap: () {

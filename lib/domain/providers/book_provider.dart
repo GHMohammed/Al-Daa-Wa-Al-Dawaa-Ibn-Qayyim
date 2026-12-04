@@ -9,6 +9,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const bookAssetPath = 'assets/data/book.json';
 
+/// تحويل مواضع القراءة من نص الطبعة السابقة (الإصدار 1) إلى الحالي
+const bookLegacyMapAssetPath = 'assets/data/book_legacy_map.json';
+
+/// إصدار نص الكتاب في assets/data/book.json (textVersion)
+const currentBookTextVersion = 2;
+
+const readingPositionKey = 'reading_position';
+
+/// إصدار النص الذي حُفظ عليه موضع القراءة؛ غيابه يعني الإصدار 1
+const readingTextVersionKey = 'reading_text_version';
+
+/// يحوّل موضعاً محفوظاً على النص السابق إلى موضعه في النص الحالي
+BookPosition migrateLegacyPosition(
+  Map<String, dynamic> legacyMap,
+  BookPosition old,
+) {
+  final sections = legacyMap['sections'] as List;
+  if (sections.isEmpty) return const BookPosition(0, 0);
+  final row = sections[old.section.clamp(0, sections.length - 1)] as List;
+  if (row.isEmpty) return const BookPosition(0, 0);
+  final pair = row[old.paragraph.clamp(0, row.length - 1)] as List;
+  return BookPosition(pair[0] as int, pair[1] as int);
+}
+
 BookModel _parse(String raw) =>
     BookModel.fromJson(jsonDecode(raw) as Map<String, dynamic>);
 
@@ -67,7 +91,8 @@ class ReaderIndex {
         }
         _positionIndex[BookPosition(s, p)] = items.length;
         items.add(
-          faslPattern.hasMatch(text)
+          // «فصل» وحده في سطر — مشكولاً («فَصْلٌ») أو بلا تشكيل
+          faslPattern.hasMatch(normalizeArabic(text).trim())
               ? ReaderItem.fasl(s, p)
               : ReaderItem.paragraph(s, p, text),
         );
@@ -160,20 +185,40 @@ class ReadingPositionNotifier extends StateNotifier<BookPosition?> {
     _load();
   }
 
-  static const _key = 'reading_position';
+  static const _key = readingPositionKey;
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList(_key);
     if (saved == null || saved.length != 2 || !mounted) return;
-    state ??= BookPosition(int.parse(saved[0]), int.parse(saved[1]));
+    var pos = BookPosition(int.parse(saved[0]), int.parse(saved[1]));
+    final version = prefs.getInt(readingTextVersionKey) ?? 1;
+    if (version < currentBookTextVersion) {
+      // موضع من نص الطبعة السابقة: نحوّله إلى ما يقابله في النص الحالي
+      try {
+        final raw = await rootBundle.loadString(bookLegacyMapAssetPath);
+        pos = migrateLegacyPosition(
+          jsonDecode(raw) as Map<String, dynamic>,
+          pos,
+        );
+      } catch (_) {
+        pos = const BookPosition(0, 0);
+      }
+      await _persist(prefs, pos);
+    }
+    if (!mounted) return;
+    state ??= pos;
   }
 
   Future<void> save(BookPosition pos) async {
     if (pos == state) return;
     state = pos;
-    final prefs = await SharedPreferences.getInstance();
+    await _persist(await SharedPreferences.getInstance(), pos);
+  }
+
+  static Future<void> _persist(SharedPreferences prefs, BookPosition pos) async {
     await prefs.setStringList(_key, ['${pos.section}', '${pos.paragraph}']);
+    await prefs.setInt(readingTextVersionKey, currentBookTextVersion);
   }
 }
 

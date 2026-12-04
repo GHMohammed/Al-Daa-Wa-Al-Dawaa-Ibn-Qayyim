@@ -1,6 +1,9 @@
-/// نص الكتاب: طبعة عطاءات العلم (تحقيق الإصلاحي) — المتن دون الحواشي
+/// نص الكتاب: طبعة دار المعرفة كما في المكتبة الشاملة (الإصدار 2 من النص).
+/// الإصدار 1 كان طبعة عطاءات العلم؛ مواضع القراءة المحفوظة منه تُحوَّل
+/// عبر book_legacy_map.json (انظر tools/convert_shamela.py)
 class BookModel {
   const BookModel({
+    this.textVersion = 1,
     required this.title,
     required this.author,
     required this.edition,
@@ -9,6 +12,8 @@ class BookModel {
     required this.anchors,
   });
 
+  /// يتغير عند استبدال النص، فتُحوَّل المواضع المحفوظة إليه
+  final int textVersion;
   final String title;
   final String author;
   final String edition;
@@ -19,6 +24,7 @@ class BookModel {
   final List<LessonAnchor> anchors;
 
   factory BookModel.fromJson(Map<String, dynamic> json) => BookModel(
+        textVersion: json['textVersion'] as int? ?? 1,
         title: json['title'] as String,
         author: json['author'] as String,
         edition: json['edition'] as String,
@@ -52,20 +58,72 @@ class BookSection {
     required this.title,
     required this.page,
     required this.paragraphs,
+    this.marks = const [],
+    this.pageBreaks = const [],
   });
 
-  /// عنوان المحقق (للفهرس)
+  /// عنوان القسم (للفهرس)
   final String title;
 
-  /// رقم الصفحة في الطبعة المطبوعة
+  /// رقم الصفحة في الطبعة المطبوعة عند بداية القسم
   final int page;
   final List<String> paragraphs;
+
+  /// عبارات القول («قال:») الملوّنة في الشاملة
+  final List<TextMark> marks;
+
+  /// مواضع بداية الصفحات المطبوعة داخل القسم، بالترتيب
+  final List<PageBreak> pageBreaks;
 
   factory BookSection.fromJson(Map<String, dynamic> json) => BookSection(
         title: json['title'] as String,
         page: json['page'] as int,
         paragraphs: [for (final p in json['paragraphs'] as List) p as String],
+        marks: [
+          for (final m in json['marks'] as List? ?? const [])
+            TextMark(m[0] as int, m[1] as int, m[2] as int),
+        ],
+        pageBreaks: [
+          for (final b in json['pages'] as List? ?? const [])
+            PageBreak(b[0] as int, b[1] as int, b[2] as int),
+        ],
       );
+
+  /// رقم الصفحة المطبوعة عند حرف معيّن من فقرة
+  int pageAt(int paragraph, [int offset = 0]) {
+    var result = page;
+    for (final b in pageBreaks) {
+      if (b.paragraph < paragraph ||
+          (b.paragraph == paragraph && b.offset <= offset)) {
+        result = b.page;
+      } else {
+        break;
+      }
+    }
+    return result;
+  }
+
+  /// عبارات القول في فقرة معيّنة
+  Iterable<TextMark> marksIn(int paragraph) =>
+      marks.where((m) => m.paragraph == paragraph);
+}
+
+/// مدى نصي داخل فقرة: [start, end)
+class TextMark {
+  const TextMark(this.paragraph, this.start, this.end);
+
+  final int paragraph;
+  final int start;
+  final int end;
+}
+
+/// بداية صفحة مطبوعة عند حرف [offset] من الفقرة [paragraph]
+class PageBreak {
+  const PageBreak(this.paragraph, this.offset, this.page);
+
+  final int paragraph;
+  final int offset;
+  final int page;
 }
 
 class LessonAnchor {

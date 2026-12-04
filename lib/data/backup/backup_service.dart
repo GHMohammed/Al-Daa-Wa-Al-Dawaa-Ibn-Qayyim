@@ -29,6 +29,7 @@ abstract final class BackupService {
     'autoplay_next',
     'playback_speed',
     'reading_position',
+    'reading_text_version',
     'reader_font_size',
     'reader_spacing',
     'reader_theme',
@@ -36,6 +37,7 @@ abstract final class BackupService {
 
   /// موضع القراءة يُستعاد فقط إن لم يكن للمستخدم موضع؛ والبقية لا تُستعاد
   static const _readingPositionKey = 'reading_position';
+  static const _readingTextVersionKey = 'reading_text_version';
 
   static const lastExportKey = 'last_backup_export';
 
@@ -172,6 +174,10 @@ abstract final class BackupService {
           _readingPositionKey,
           position.map((e) => '$e').toList(),
         );
+        // نسخة من إصدار سابق لا تحمل إصدار النص: موضعها على النص الأول،
+        // فيُحوَّل عند قراءته (ReadingPositionNotifier)
+        final version = preview.data.prefs[_readingTextVersionKey];
+        await prefs.setInt(_readingTextVersionKey, version is int ? version : 1);
       }
       return result;
     } catch (_) {

@@ -340,7 +340,8 @@ class _BottomBar extends StatelessWidget {
       builder: (_, i, __) {
         final pos = index.positionAt(i);
         final progress = index.progressOf(pos);
-        final page = index.book.sections[pos.section].page;
+        final page =
+            index.book.sections[pos.section].pageAt(pos.paragraph);
         final style = TextStyle(color: pal.muted, fontSize: 11);
         return Container(
           decoration: BoxDecoration(
