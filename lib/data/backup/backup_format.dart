@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/progress_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 
 /// صيغة ملف النسخة الاحتياطية اليدوية (docs/manual-backup-plan.md).
 /// يُرفع الرقم عند تغيير شكل data.json، ويُرفض ما هو أحدث من التطبيق.
@@ -34,6 +35,7 @@ class BackupManifest {
     required this.bookmarks,
     required this.notes,
     required this.voiceNotes,
+    this.readingMarks = 0,
   });
 
   final int format;
@@ -43,6 +45,9 @@ class BackupManifest {
   final int bookmarks;
   final int notes;
   final int voiceNotes;
+
+  /// علامات الكتاب — غائبة في نسخ ما قبل إضافتها
+  final int readingMarks;
 
   Map<String, Object> toJson() => {
         'app': kBackupApp,
@@ -54,6 +59,7 @@ class BackupManifest {
           'bookmarks': bookmarks,
           'notes': notes,
           'voice_notes': voiceNotes,
+          'reading_marks': readingMarks,
         },
       };
 
@@ -78,6 +84,7 @@ class BackupManifest {
       bookmarks: counts['bookmarks'] as int? ?? 0,
       notes: counts['notes'] as int? ?? 0,
       voiceNotes: counts['voice_notes'] as int? ?? 0,
+      readingMarks: counts['reading_marks'] as int? ?? 0,
     );
   }
 }
@@ -90,6 +97,7 @@ class BackupData {
     this.listeningLog = const {},
     this.bookmarks = const [],
     this.notes = const [],
+    this.readingMarks = const [],
     this.prefs = const {},
   });
 
@@ -97,6 +105,9 @@ class BackupData {
   final Map<String, int> listeningLog;
   final List<BookmarkModel> bookmarks;
   final List<NoteModel> notes;
+
+  /// علامات الكتاب (إضافة لاحقة؛ النسخ الأقدم بلا هذا المفتاح)
+  final List<ReadingMark> readingMarks;
 
   /// إعدادات SharedPreferences المختارة (انظر BackupService)
   final Map<String, Object> prefs;
@@ -109,6 +120,9 @@ class BackupData {
           for (final b in bookmarks) b.toJson()..remove('id'),
         ],
         'notes': [for (final n in notes) n.toJson()..remove('id')],
+        'reading_marks': [
+          for (final m in readingMarks) m.toJson()..remove('id'),
+        ],
         'prefs': prefs,
       });
 
@@ -122,6 +136,7 @@ class BackupData {
           .map((day, seconds) => MapEntry(day, seconds as int)),
       bookmarks: rows('bookmarks').map(BookmarkModel.fromJson).toList(),
       notes: rows('notes').map(NoteModel.fromJson).toList(),
+      readingMarks: rows('reading_marks').map(ReadingMark.fromJson).toList(),
       prefs: (json['prefs'] as Map<String, dynamic>? ?? {})
           .map((key, value) => MapEntry(key, value as Object)),
     );
@@ -135,18 +150,21 @@ class BackupMergeResult {
     this.daysUpdated = 0,
     this.bookmarksAdded = 0,
     this.notesAdded = 0,
+    this.readingMarksAdded = 0,
   });
 
   final int progressUpdated;
   final int daysUpdated;
   final int bookmarksAdded;
   final int notesAdded;
+  final int readingMarksAdded;
 
   bool get isEmpty =>
       progressUpdated == 0 &&
       daysUpdated == 0 &&
       bookmarksAdded == 0 &&
-      notesAdded == 0;
+      notesAdded == 0 &&
+      readingMarksAdded == 0;
 }
 
 // ── قواعد الدمج: لا يُحذف شيء، وتكرار الاستيراد لا يكرر شيئاً ─────────
@@ -177,3 +195,8 @@ int mergeListeningDay(int? local, int incoming) =>
 /// علامة أو ملاحظة هي نفسها إن اتفقت في الدرس والموضع ووقت الإنشاء
 String annotationKey(int lessonId, int position, DateTime createdAt) =>
     '$lessonId|$position|${createdAt.microsecondsSinceEpoch}';
+
+/// علامة الكتاب هي نفسها إن اتفقت في الكلمة ووقت الإنشاء
+String readingMarkKey(ReadingMark m) =>
+    '${m.textVersion}|${m.section}|${m.paragraph}|${m.offset}|'
+    '${m.createdAt.microsecondsSinceEpoch}';

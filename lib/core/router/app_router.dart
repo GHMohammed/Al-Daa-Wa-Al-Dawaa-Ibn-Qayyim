@@ -31,7 +31,10 @@ class AppRouter {
             initial: BookPosition(
               int.tryParse(q['s'] ?? '') ?? 0,
               int.tryParse(q['p'] ?? '') ?? 0,
+              int.tryParse(q['o'] ?? '') ?? 0,
             ),
+            resume: q['r'] == '1',
+            highlight: int.tryParse(q['l'] ?? '') ?? 0,
           );
         },
       ),

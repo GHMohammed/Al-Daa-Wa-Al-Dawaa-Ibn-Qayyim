@@ -78,6 +78,7 @@ abstract final class BackupService {
       listeningLog: await db.getListeningLog(),
       bookmarks: await db.getAllBookmarks(),
       notes: portableNotes,
+      readingMarks: await db.getAllReadingMarks(),
       prefs: {
         for (final key in _prefKeys)
           if (prefs.get(key) case final Object value) key: value,
@@ -97,6 +98,7 @@ abstract final class BackupService {
       bookmarks: data.bookmarks.length,
       notes: notes.length,
       voiceNotes: voiceCount,
+      readingMarks: data.readingMarks.length,
     );
 
     archive

@@ -1,12 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/core/utils/paragraph_runs.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -103,9 +109,20 @@ class _ReaderPalette {
 }
 
 class ReaderScreen extends ConsumerWidget {
-  const ReaderScreen({super.key, required this.initial});
+  const ReaderScreen({
+    super.key,
+    required this.initial,
+    this.resume = false,
+    this.highlight = 0,
+  });
 
   final BookPosition initial;
+
+  /// عودة إلى حيث توقف القارئ: نُظهر له الكلمة ونخبره
+  final bool resume;
+
+  /// طول المقطع المميَّز عند الفتح (علامة على جملة)؛ 0 = الكلمة فقط
+  final int highlight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -117,16 +134,28 @@ class ReaderScreen extends ConsumerWidget {
         appBar: AppBar(),
         body: Center(child: Text('تعذّر فتح الكتاب: $e')),
       ),
-      data: (index) => _Reader(index: index, initial: initial),
+      data: (index) => _Reader(
+        index: index,
+        initial: initial,
+        resume: resume,
+        highlight: highlight,
+      ),
     );
   }
 }
 
 class _Reader extends ConsumerStatefulWidget {
-  const _Reader({required this.index, required this.initial});
+  const _Reader({
+    required this.index,
+    required this.initial,
+    this.resume = false,
+    this.highlight = 0,
+  });
 
   final ReaderIndex index;
   final BookPosition initial;
+  final bool resume;
+  final int highlight;
 
   @override
   ConsumerState<_Reader> createState() => _ReaderState();
@@ -143,12 +172,39 @@ class _ReaderState extends ConsumerState<_Reader> {
   /// يُؤخذ مرة عند الفتح: ref ممنوع داخل dispose، وفيه نحفظ آخر موضع
   late final ReadingPositionNotifier _position;
 
+  /// مفتاح نص كل فقرة ظاهرة (بفهرس عنصرها) — لمعرفة الكلمة تحت نقطة
+  final _paragraphKeys = <int, GlobalKey>{};
+  final _listKey = GlobalKey();
+
+  /// الكلمة التي تومض بعد العودة إليها: (عنصر، بداية، نهاية) في النص الأصلي
+  final _flash = ValueNotifier<(int, int, int)?>(null);
+  Timer? _flashTimer;
+
+  /// آخر لمسة على فقرة — الضغط المطوّل يحدد الكلمة التي تحتها
+  (int, Offset)? _lastPress;
+
+  /// ما يحدده القارئ في كل فقرة ظاهرة (بفهرس عنصرها)
+  final _selections = <int, SelectionListenerNotifier>{};
+
+  /// الموضع عند الإغلاق؛ يُحسب في deactivate والنص ما زال معروضاً
+  BookPosition? _closing;
+
   @override
   void initState() {
     super.initState();
     _top = ValueNotifier(widget.index.indexOf(widget.initial));
     _position = ref.read(readingPositionProvider.notifier);
     _positions.itemPositions.addListener(_onScroll);
+    // العودة إلى موضع القراءة تُظهر الكلمة حتى لو كانت أول الفقرة
+    if (widget.resume || widget.initial.offset > 0 || widget.highlight > 0) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealWord(
+          widget.initial,
+          length: widget.highlight,
+          announce: widget.resume,
+        ),
+      );
+    }
   }
 
   void _onScroll() {
@@ -156,29 +212,351 @@ class _ReaderState extends ConsumerState<_Reader> {
         _positions.itemPositions.value.where((p) => p.itemTrailingEdge > 0.05);
     if (visible.isEmpty) return;
     final first = visible.reduce((a, b) => a.index < b.index ? a : b).index;
-    if (first == _top.value) return;
-    _top.value = first;
+    if (first != _top.value) _top.value = first;
+    // التمرير داخل فقرة طويلة يغيّر الكلمة دون تغيير العنصر
     _saveDebounce?.cancel();
     _saveDebounce = Timer(const Duration(milliseconds: 600), _save);
   }
 
-  void _save() => _position.save(widget.index.positionAt(_top.value));
+  void _save() => _position.save(_currentPosition());
 
   void _jumpTo(int itemIndex) {
     _scroll.jumpTo(index: itemIndex);
     _top.value = itemIndex;
-    _save();
+    _position.save(widget.index.positionAt(itemIndex));
+  }
+
+  RenderParagraph? _paragraphAt(int item) {
+    // داخل SelectionArea يلفّ Text فقرته بـ MouseRegion، فنبحث تحته
+    RenderParagraph? find(RenderObject? o) {
+      if (o == null || o is RenderParagraph) return o as RenderParagraph?;
+      RenderParagraph? found;
+      o.visitChildren((c) => found ??= find(c));
+      return found;
+    }
+
+    final box =
+        find(_paragraphKeys[item]?.currentContext?.findRenderObject());
+    return box != null && box.attached && box.hasSize ? box : null;
+  }
+
+  /// المقاطع كما تُعرض (دون التمييز، فهو لا يغيّر النص) — لتحويل المواضع
+  List<TextRun> _runsOf(int item) {
+    final it = widget.index.items[item];
+    final section = widget.index.book.sections[it.section];
+    return paragraphRuns(
+      it.text,
+      speech: [for (final m in section.marksIn(it.paragraph)) (m.start, m.end)],
+      tashkeel: ref.read(readerSettingsProvider).tashkeel,
+    );
+  }
+
+  /// موضع الكلمة الأولى في أول سطر ظاهر كاملاً أعلى الشاشة
+  BookPosition _currentPosition() {
+    final i = _top.value;
+    final base = widget.index.positionAt(i);
+    final item = widget.index.items[i];
+    if (item.kind != ReaderItemKind.paragraph) return base;
+    final para = _paragraphAt(i);
+    final list = _listKey.currentContext?.findRenderObject();
+    if (para == null || list is! RenderBox || !list.attached) return base;
+
+    // كم اختفى من أعلى الفقرة فوق حافة القائمة
+    final hidden =
+        list.localToGlobal(Offset.zero).dy - para.localToGlobal(Offset.zero).dy;
+    if (hidden <= 0) return base;
+    // بداية السطر في العربية عند الحافة اليمنى
+    final x = para.size.width - 1;
+    var pos = para.getPositionForOffset(Offset(x, hidden + 1));
+    final lineTop = para.getOffsetForCaret(pos, Rect.zero).dy;
+    final lineHeight = para.getFullHeightForCaret(pos);
+    // سطر ظهر أقل من نصفه: نأخذ الذي بعده
+    if (lineTop < hidden - lineHeight * 0.4) {
+      pos = para.getPositionForOffset(Offset(x, lineTop + lineHeight + 1));
+    }
+    final original = displayToOriginal(item.text, _runsOf(i), pos.offset);
+    final (start, _) = wordAt(item.text, original);
+    return BookPosition(base.section, base.paragraph, start);
+  }
+
+  /// يضع سطر الكلمة أعلى الشاشة ويومضها قليلاً
+  void _revealWord(
+    BookPosition pos, {
+    int length = 0,
+    bool announce = false,
+    int attempt = 0,
+  }) {
+    if (!mounted) return;
+    final items = widget.index.items;
+    var i = widget.index.indexOf(pos);
+    // موضع عند عنوان أو «فصل» أو زر درس: الكلمة هي أول الفقرة التي بعده
+    final atParagraph = items[i].kind == ReaderItemKind.paragraph;
+    if (!atParagraph) {
+      final next = i + 1 + items
+          .skip(i + 1)
+          .take(4)
+          .toList()
+          .indexWhere((it) => it.kind == ReaderItemKind.paragraph);
+      if (next <= i) return;
+      i = next;
+      pos = BookPosition(items[i].section, items[i].paragraph);
+      length = 0;
+    }
+    final item = items[i];
+    final para = _paragraphAt(i);
+    final list = _listKey.currentContext?.findRenderObject();
+    if (para == null || list is! RenderBox) {
+      // الفقرة لم تُرسم بعد: نحاول في الإطار التالي
+      if (attempt < 3) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _revealWord(
+            pos,
+            length: length,
+            announce: announce,
+            attempt: attempt + 1,
+          ),
+        );
+      }
+      return;
+    }
+    final runs = _runsOf(i);
+    final display = originalToDisplay(item.text, runs, pos.offset);
+    final lineTop = para
+        .getOffsetForCaret(TextPosition(offset: display), Rect.zero)
+        .dy;
+    if (lineTop > 0) {
+      // فراغ صغير فوق السطر حتى لا يلتصق بالحافة
+      final target = lineTop - 8;
+      _scroll.jumpTo(index: i, alignment: -target / list.size.height);
+    }
+    final (start, end) = length > 0
+        ? (pos.offset, pos.offset + length)
+        : wordAt(item.text, pos.offset);
+    _flash.value = (i, start, end);
+    _flashTimer?.cancel();
+    _flashTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) _flash.value = null;
+    });
+    if (announce) {
+      final word = stripTashkeel(item.text.substring(start, end));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('هنا توقفت: «$word»'),
+            duration: const Duration(seconds: 3),
+            persist: false,
+          ),
+        );
+    }
+  }
+
+  /// الحرف (في النص الأصلي) تحت نقطة من الشاشة داخل فقرة
+  int? _offsetAt(int item, Offset global) {
+    final para = _paragraphAt(item);
+    if (para == null) return null;
+    final display = para.getPositionForOffset(para.globalToLocal(global));
+    return displayToOriginal(
+      widget.index.items[item].text,
+      _runsOf(item),
+      display.offset,
+    );
+  }
+
+  /// المحدد الآن داخل فقرة واحدة: (عنصر، بداية، نهاية) في النص الأصلي،
+  /// موسَّعاً إلى كلمات كاملة. إن امتد على فقرات فالأولى منها.
+  (int, int, int)? _selectedRange() {
+    for (final i in _selections.keys.toList()..sort()) {
+      final notifier = _selections[i]!;
+      if (!notifier.registered) continue;
+      final range = notifier.selection.range;
+      if (range == null || range.startOffset == range.endOffset) continue;
+      final text = widget.index.items[i].text;
+      final runs = _runsOf(i);
+      final a = math.min(range.startOffset, range.endOffset);
+      final b = math.max(range.startOffset, range.endOffset);
+      final (start, end) = expandToWords(
+        text,
+        displayToOriginal(text, runs, a),
+        displayToOriginal(text, runs, b - 1) + 1,
+      );
+      if (end > start) return (i, start, end);
+    }
+    return null;
+  }
+
+  /// الحديث أو الآية حول آخر ضغطة، إن كانت داخل أحدهما
+  (int, ({int start, int end, RunKind kind}))? _quoteAtPress() {
+    final press = _lastPress;
+    if (press == null) return null;
+    final offset = _offsetAt(press.$1, press.$2);
+    if (offset == null) return null;
+    final quote = enclosingQuote(widget.index.items[press.$1].text, offset);
+    return quote == null ? null : (press.$1, quote);
+  }
+
+  List<ContextMenuButtonItem> _markButtons(SelectableRegionState region) {
+    final selected = _selectedRange();
+    final quote = _quoteAtPress();
+    void run(int item, int start, int end) {
+      region.hideToolbar();
+      region.clearSelection();
+      _addMark(item, start, end);
+    }
+
+    return [
+      if (selected != null)
+        ContextMenuButtonItem(
+          label: 'ضع علامة',
+          onPressed: () => run(selected.$1, selected.$2, selected.$3),
+        ),
+      if (quote != null &&
+          (selected == null ||
+              selected.$1 != quote.$1 ||
+              selected.$2 != quote.$2.start ||
+              selected.$3 != quote.$2.end))
+        ContextMenuButtonItem(
+          label: quote.$2.kind == RunKind.quran
+              ? 'علامة على الآية'
+              : 'علامة على الحديث',
+          onPressed: () => run(quote.$1, quote.$2.start, quote.$2.end),
+        ),
+    ];
+  }
+
+  Future<void> _addMark(int item, int start, int end) async {
+    final it = widget.index.items[item];
+    if (end <= start) return;
+    final existing = _markAt(it.section, it.paragraph, start);
+    if (existing != null && existing.offset + existing.length >= end) {
+      unawaited(_showMark(existing));
+      return;
+    }
+    final mark = await ref.read(readingMarksProvider.notifier).add(
+          section: it.section,
+          paragraph: it.paragraph,
+          offset: start,
+          length: end - start,
+          word: markSnippet(it.text.substring(start, end)),
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('وُضعت علامة على «${mark.word}»'),
+          persist: false,
+          action: SnackBarAction(
+            label: 'تسمية',
+            onPressed: () => _renameMark(mark),
+          ),
+        ),
+      );
+  }
+
+  ReadingMark? _markAt(int section, int paragraph, int offset) {
+    for (final m in ref.read(readingMarksProvider)) {
+      if (m.section == section &&
+          m.paragraph == paragraph &&
+          offset >= m.offset &&
+          offset < m.offset + m.length) {
+        return m;
+      }
+    }
+    return null;
+  }
+
+  /// لمسة قصيرة على كلمة معلَّمة تفتح علامتها
+  void _onParagraphTap(int item, Offset global) {
+    final offset = _offsetAt(item, global);
+    if (offset == null) return;
+    final it = widget.index.items[item];
+    final mark = _markAt(it.section, it.paragraph, offset);
+    if (mark != null) _showMark(mark);
+  }
+
+  Future<void> _showMark(ReadingMark mark) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final text = Theme.of(ctx).textTheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(mark.label ?? 'علامة', style: text.titleMedium),
+                    Text(
+                      '«${mark.word}» — ${readingMarkPlace(widget.index, mark)}',
+                      style: text.bodyMedium
+                          ?.copyWith(color: ctx.colors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(mark.label == null ? 'تسمية العلامة' : 'تعديل الاسم'),
+                onTap: () => Navigator.pop(ctx, 'rename'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('حذف العلامة'),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    switch (action) {
+      case 'rename':
+        await _renameMark(mark);
+      case 'delete':
+        await deleteReadingMarkWithUndo(context, ref, mark);
+    }
+  }
+
+  Future<void> _renameMark(ReadingMark mark) async {
+    // الاسم الحالي، فقد تتغير العلامة بعد إنشاء رسالة «تسمية»
+    final current = ref
+        .read(readingMarksProvider)
+        .where((m) => m.id == mark.id)
+        .firstOrNull;
+    if (current == null || !mounted) return;
+    await showReadingMarkNameDialog(context, ref, current);
+  }
+
+  @override
+  void deactivate() {
+    // آخر فرصة والنص ما زال مرسوماً لمعرفة الكلمة
+    _closing = _currentPosition();
+    super.deactivate();
   }
 
   @override
   void dispose() {
     _saveDebounce?.cancel();
+    _flashTimer?.cancel();
     // تعديل حالة مزوّد أثناء إغلاق الشجرة ممنوع، فنحفظ بعد انتهاء الإطار؛
     // الموضع نفسه يُحسب الآن قبل التخلص من _top
-    final last = widget.index.positionAt(_top.value);
+    final last = _closing ?? widget.index.positionAt(_top.value);
     Future.microtask(() => _position.save(last));
     _positions.itemPositions.removeListener(_onScroll);
     _top.dispose();
+    _flash.dispose();
     super.dispose();
   }
 
@@ -197,6 +575,10 @@ class _ReaderState extends ConsumerState<_Reader> {
     final settings = ref.watch(readerSettingsProvider);
     final pal = _ReaderPalette.of(settings.theme, Theme.of(context).brightness);
     final index = widget.index;
+    final marks = <(int, int), List<ReadingMark>>{};
+    for (final m in ref.watch(readingMarksProvider)) {
+      marks.putIfAbsent((m.section, m.paragraph), () => []).add(m);
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: pal.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -214,6 +596,15 @@ class _ReaderState extends ConsumerState<_Reader> {
               ),
               Expanded(
                 child: SelectionArea(
+                  key: _listKey,
+                  contextMenuBuilder: (ctx, region) =>
+                      AdaptiveTextSelectionToolbar.buttonItems(
+                    anchors: region.contextMenuAnchors,
+                    buttonItems: [
+                      ..._markButtons(region),
+                      ...region.contextMenuButtonItems,
+                    ],
+                  ),
                   child: ScrollablePositionedList.builder(
                     itemScrollController: _scroll,
                     itemPositionsListener: _positions,
@@ -225,13 +616,44 @@ class _ReaderState extends ConsumerState<_Reader> {
                       AppSpacing.xxxl,
                     ),
                     itemCount: index.items.length,
-                    itemBuilder: (_, i) => _ItemView(
-                      item: index.items[i],
-                      section: index.book.sections[index.items[i].section],
-                      pal: pal,
-                      settings: settings,
-                      onLesson: _openLesson,
-                    ),
+                    itemBuilder: (_, i) {
+                      final item = index.items[i];
+                      if (item.kind != ReaderItemKind.paragraph) {
+                        return _ItemView(
+                          item: item,
+                          section: index.book.sections[item.section],
+                          pal: pal,
+                          settings: settings,
+                          onLesson: _openLesson,
+                        );
+                      }
+                      return ValueListenableBuilder<(int, int, int)?>(
+                        valueListenable: _flash,
+                        builder: (_, flash, __) => _ItemView(
+                          item: item,
+                          section: index.book.sections[item.section],
+                          pal: pal,
+                          settings: settings,
+                          onLesson: _openLesson,
+                          textKey:
+                              _paragraphKeys.putIfAbsent(i, GlobalKey.new),
+                          marks: marks[(item.section, item.paragraph)] ??
+                              const [],
+                          flash: flash != null && flash.$1 == i
+                              ? (flash.$2, flash.$3)
+                              : null,
+                          onPress: (global) => _lastPress = (i, global),
+                          onTap: (global) => _onParagraphTap(i, global),
+                          onSelection: (notifier) {
+                            if (notifier == null) {
+                              _selections.remove(i);
+                            } else {
+                              _selections[i] = notifier;
+                            }
+                          },
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -412,6 +834,12 @@ class _ItemView extends StatelessWidget {
     required this.pal,
     required this.settings,
     required this.onLesson,
+    this.textKey,
+    this.marks = const [],
+    this.flash,
+    this.onPress,
+    this.onTap,
+    this.onSelection,
   });
 
   final ReaderItem item;
@@ -419,6 +847,20 @@ class _ItemView extends StatelessWidget {
   final _ReaderPalette pal;
   final ReaderSettings settings;
   final ValueChanged<int> onLesson;
+  final GlobalKey? textKey;
+
+  /// علامات القارئ في هذه الفقرة
+  final List<ReadingMark> marks;
+
+  /// الكلمة التي تومض الآن [start, end)
+  final (int, int)? flash;
+
+  /// بداية كل لمسة (موضعها على الشاشة) ولمسة قصيرة كاملة
+  final ValueChanged<Offset>? onPress;
+  final ValueChanged<Offset>? onTap;
+
+  /// مُبلِّغ التحديد داخل الفقرة عند ظهورها، وnull عند اختفائها
+  final ValueChanged<SelectionListenerNotifier?>? onSelection;
 
   @override
   Widget build(BuildContext context) {
@@ -487,14 +929,20 @@ class _ItemView extends StatelessWidget {
       case ReaderItemKind.paragraph:
         return Padding(
           padding: EdgeInsets.only(bottom: size * 0.7),
-          child: Text.rich(
-            TextSpan(children: _spans()),
-            textAlign: TextAlign.justify,
-            style: TextStyle(
-              color: pal.ink,
-              fontFamily: settings.font.family,
-              fontSize: settings.textSize,
-              height: settings.spacing.height,
+          child: _TapListener(
+            onPress: onPress,
+            onTap: onTap,
+            onSelection: onSelection,
+            child: Text.rich(
+              TextSpan(children: _spans()),
+              key: textKey,
+              textAlign: TextAlign.justify,
+              style: TextStyle(
+                color: pal.ink,
+                fontFamily: settings.font.family,
+                fontSize: settings.textSize,
+                height: settings.spacing.height,
+              ),
             ),
           ),
         );
@@ -511,10 +959,25 @@ class _ItemView extends StatelessWidget {
         item.text,
         speech: speech,
         tashkeel: settings.tashkeel,
+        marks: [for (final m in marks) (m.offset, m.offset + m.length)],
+        flash: flash,
       ))
-        TextSpan(text: run.text, style: _styleOf(run.kind)),
+        TextSpan(
+          text: run.text,
+          style: _withTag(_styleOf(run.kind), run.tag),
+        ),
     ];
   }
+
+  TextStyle? _withTag(TextStyle? style, RunTag tag) => switch (tag) {
+        RunTag.none => style,
+        RunTag.mark => (style ?? const TextStyle()).copyWith(
+            backgroundColor: pal.accent.withValues(alpha: 0.28),
+          ),
+        RunTag.flash => (style ?? const TextStyle()).copyWith(
+            backgroundColor: pal.accent.withValues(alpha: 0.55),
+          ),
+      };
 
   TextStyle? _styleOf(RunKind kind) => switch (kind) {
         RunKind.plain => null,
@@ -756,6 +1219,79 @@ class _ThemeSwatch extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// يرصد اللمسات دون أن ينافس التحديد على الإيماءة: بداية كل لمسة،
+/// واللمسة القصيرة الثابتة (نقرة)
+class _TapListener extends StatefulWidget {
+  const _TapListener({
+    required this.child,
+    this.onPress,
+    this.onTap,
+    this.onSelection,
+  });
+
+  final Widget child;
+  final ValueChanged<Offset>? onPress;
+  final ValueChanged<Offset>? onTap;
+  final ValueChanged<SelectionListenerNotifier?>? onSelection;
+
+  @override
+  State<_TapListener> createState() => _TapListenerState();
+}
+
+class _TapListenerState extends State<_TapListener> {
+  Offset? _down;
+  DateTime? _at;
+  final _selection = SelectionListenerNotifier();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onSelection?.call(_selection);
+  }
+
+  @override
+  void didUpdateWidget(_TapListener old) {
+    super.didUpdateWidget(old);
+    // العنصر نفسه قد يُعاد استعماله لفقرة أخرى بعد التمرير
+    if (old.onSelection != widget.onSelection) {
+      old.onSelection?.call(null);
+      widget.onSelection?.call(_selection);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.onSelection?.call(null);
+    _selection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (e) {
+        _down = e.position;
+        _at = DateTime.now();
+        widget.onPress?.call(e.position);
+      },
+      onPointerUp: (e) {
+        final down = _down;
+        final at = _at;
+        _down = null;
+        if (down == null || at == null) return;
+        final still = (e.position - down).distance < kTouchSlop;
+        final quick = DateTime.now().difference(at) < kLongPressTimeout;
+        if (still && quick) widget.onTap?.call(e.position);
+      },
+      onPointerCancel: (_) => _down = null,
+      child: SelectionListener(
+        selectionNotifier: _selection,
+        child: widget.child,
       ),
     );
   }

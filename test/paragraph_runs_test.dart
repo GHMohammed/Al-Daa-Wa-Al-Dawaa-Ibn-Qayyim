@@ -50,4 +50,35 @@ void main() {
     // الموضع الأصلي لا يتغير بحذف التشكيل
     expect(quran.start, text.indexOf('﴿'));
   });
+
+  test('a selection grows to whole words', () {
+    const text = 'إن الدعاء من أنفع الأدوية';
+    final (s, e) = expandToWords(text, text.indexOf('عاء'), text.indexOf('فع') + 1);
+    expect(text.substring(s, e), 'الدعاء من أنفع');
+    // مسافات على الطرفين لا تُحسب
+    final (s2, e2) = expandToWords(text, 2, 4);
+    expect(text.substring(s2, e2), 'الدعاء');
+  });
+
+  test('the quote around a word: hadith or verse, the nearest one', () {
+    const text = 'قال: «اللهم ﴿ربنا آتنا﴾ آمين» ثم سكت';
+    final inHadith = enclosingQuote(text, text.indexOf('اللهم'))!;
+    expect(text.substring(inHadith.start, inHadith.end),
+        '«اللهم ﴿ربنا آتنا﴾ آمين»');
+    expect(inHadith.kind, RunKind.hadith);
+    final inVerse = enclosingQuote(text, text.indexOf('آتنا'))!;
+    expect(text.substring(inVerse.start, inVerse.end), '﴿ربنا آتنا﴾');
+    expect(inVerse.kind, RunKind.quran);
+    expect(enclosingQuote(text, text.indexOf('سكت')), isNull);
+    expect(enclosingQuote(text, 0), isNull);
+  });
+
+  test('a mark snippet drops quote brackets and shortens long text', () {
+    expect(markSnippet('«الدُّعَاءُ مِنْ أَنْفَعِ الْأَدْوِيَةِ.»'),
+        'الدعاء من أنفع الأدوية');
+    expect(markSnippet('﴿الْحَمْدُ لِلَّهِ﴾'), 'الحمد لله');
+    final long = markSnippet('كلمة ' * 30);
+    expect(long.length, lessThanOrEqualTo(61));
+    expect(long, endsWith('…'));
+  });
 }

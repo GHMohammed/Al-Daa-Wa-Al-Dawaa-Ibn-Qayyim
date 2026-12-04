@@ -425,7 +425,7 @@ class _ReadingCard extends ConsumerWidget {
       child: Card(
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: () => openReader(context, pos),
+          onTap: () => openReader(context, pos, resume: saved != null),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(

@@ -115,7 +115,7 @@ class ReaderIndex {
   final _positionIndex = <BookPosition, int>{};
 
   int indexOf(BookPosition pos) =>
-      _positionIndex[pos] ??
+      _positionIndex[pos.atParagraph] ??
       (pos.section < sectionStart.length ? sectionStart[pos.section] : 0);
 
   BookPosition positionAt(int index) {
@@ -131,6 +131,9 @@ class ReaderIndex {
     var inSection = 0;
     for (var p = 0; p < pos.paragraph && p < paras.length; p++) {
       inSection += paras[p].length;
+    }
+    if (pos.paragraph < paras.length) {
+      inSection += pos.offset.clamp(0, paras[pos.paragraph].length);
     }
     return ((before + inSection) / totalChars).clamp(0.0, 1.0);
   }
@@ -190,8 +193,13 @@ class ReadingPositionNotifier extends StateNotifier<BookPosition?> {
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList(_key);
-    if (saved == null || saved.length != 2 || !mounted) return;
-    var pos = BookPosition(int.parse(saved[0]), int.parse(saved[1]));
+    // [قسم، فقرة] قديماً، و[قسم، فقرة، حرف] منذ حفظ الموضع بالكلمة
+    if (saved == null || saved.length < 2 || !mounted) return;
+    var pos = BookPosition(
+      int.parse(saved[0]),
+      int.parse(saved[1]),
+      saved.length > 2 ? int.tryParse(saved[2]) ?? 0 : 0,
+    );
     final version = prefs.getInt(readingTextVersionKey) ?? 1;
     if (version < currentBookTextVersion) {
       // موضع من نص الطبعة السابقة: نحوّله إلى ما يقابله في النص الحالي
@@ -219,7 +227,10 @@ class ReadingPositionNotifier extends StateNotifier<BookPosition?> {
 
   static Future<void> _persist(
       SharedPreferences prefs, BookPosition pos) async {
-    await prefs.setStringList(_key, ['${pos.section}', '${pos.paragraph}']);
+    await prefs.setStringList(
+      _key,
+      ['${pos.section}', '${pos.paragraph}', '${pos.offset}'],
+    );
     await prefs.setInt(readingTextVersionKey, currentBookTextVersion);
   }
 }

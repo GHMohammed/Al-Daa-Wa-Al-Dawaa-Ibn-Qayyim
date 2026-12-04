@@ -1,9 +1,13 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,7 +17,8 @@ import 'package:go_router/go_router.dart';
 enum _Kind {
   all('الكل'),
   bookmarks('العلامات'),
-  notes('الملاحظات');
+  notes('الملاحظات'),
+  book('الكتاب');
 
   const _Kind(this.label);
   final String label;
@@ -24,7 +29,8 @@ final _kindProvider = StateProvider.autoDispose<_Kind>((ref) => _Kind.all);
 /// الدرس المختار للتصفية (null = كل الدروس)
 final _lessonFilterProvider = StateProvider.autoDispose<int?>((ref) => null);
 
-/// «علاماتي» — كل العلامات والملاحظات من جميع الدروس، الأحدث أولاً
+/// «علاماتي» — كل العلامات والملاحظات من جميع الدروس، وعلامات الكتاب،
+/// الأحدث أولاً
 class BookmarksScreen extends ConsumerWidget {
   const BookmarksScreen({super.key});
 
@@ -36,16 +42,28 @@ class BookmarksScreen extends ConsumerWidget {
     final kind = ref.watch(_kindProvider);
     final lessonFilter = ref.watch(_lessonFilterProvider);
     final all = ref.watch(annotationsProvider).all;
+    final marks = ref.watch(readingMarksProvider);
     final byKind = switch (kind) {
       _Kind.all => all,
       _Kind.bookmarks => all.where((i) => !i.isNote).toList(),
       _Kind.notes => all.where((i) => i.isNote).toList(),
+      _Kind.book => const <AnnotationItem>[],
     };
     // داخل درس واحد: الترتيب حسب الموضع في الصوت أنفع من تاريخ الإضافة
-    final items = lessonFilter == null
+    final audio = lessonFilter == null
         ? byKind
         : (byKind.where((i) => i.lessonId == lessonFilter).toList()
           ..sort((a, b) => a.position.compareTo(b.position)));
+    // علامات الكتاب لا تتبع درساً، فتغيب عند تصفية درس
+    final bookMarks = lessonFilter == null &&
+            (kind == _Kind.all || kind == _Kind.book)
+        ? marks
+        : const <ReadingMark>[];
+    final items = <Object>[...audio, ...bookMarks];
+    if (lessonFilter == null) {
+      items.sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
+    }
+    final hasAny = all.isNotEmpty || marks.isNotEmpty;
     final titles = {
       for (final l in ref.watch(lessonsProvider).valueOrNull ?? const [])
         l.lesson.id: l.lesson,
@@ -77,9 +95,9 @@ class BookmarksScreen extends ConsumerWidget {
                     const PageHeader(
                       title: 'علاماتي',
                       subtitle:
-                          'العلامات والملاحظات التي حفظتها أثناء الاستماع',
+                          'العلامات والملاحظات التي حفظتها أثناء الاستماع والقراءة',
                     ),
-                    if (all.isNotEmpty)
+                    if (hasAny)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.md,
@@ -123,7 +141,7 @@ class BookmarksScreen extends ConsumerWidget {
                           style: text.titleSmall,
                         ),
                       ),
-                    if (all.isNotEmpty && items.isEmpty)
+                    if (hasAny && items.isEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.xl,
@@ -166,13 +184,13 @@ class BookmarksScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: AppSpacing.sm),
                             Text(
-                              'احفظ المواضع المهمة أثناء الاستماع',
+                              'احفظ المواضع المهمة أثناء الاستماع والقراءة',
                               style: text.titleSmall,
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: AppSpacing.xxs),
                             Text(
-                              'اضغط «علامة» أو «ملاحظة» في المشغّل، وستجدها هنا لتعود إليها متى شئت.',
+                              'اضغط «علامة» أو «ملاحظة» في المشغّل، أو اضغط مطوّلاً على كلمة في الكتاب واختر «ضع علامة»، وستجدها هنا لتعود إليها متى شئت.',
                               style: text.bodySmall
                                   ?.copyWith(color: colors.textMuted),
                               textAlign: TextAlign.center,
@@ -182,14 +200,24 @@ class BookmarksScreen extends ConsumerWidget {
                       )
                     else
                       for (final item in items)
-                        AnnotationTile(
-                          item: item,
-                          // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
-                          lessonTitle: lessonFilter == null
-                              ? titles[item.lessonId]?.title
-                              : null,
-                          onTap: () => open(item),
-                        ),
+                        if (item is ReadingMark)
+                          ReadingMarkTile(
+                            mark: item,
+                            onTap: () => openReader(
+                              context,
+                              item.position,
+                              length: item.length,
+                            ),
+                          )
+                        else if (item is AnnotationItem)
+                          AnnotationTile(
+                            item: item,
+                            // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
+                            lessonTitle: lessonFilter == null
+                                ? titles[item.lessonId]?.title
+                                : null,
+                            onTap: () => open(item),
+                          ),
                     const SizedBox(height: AppSpacing.lg),
                   ],
                 ),
@@ -201,6 +229,12 @@ class BookmarksScreen extends ConsumerWidget {
     );
   }
 }
+
+DateTime _createdAt(Object item) => switch (item) {
+      ReadingMark m => m.createdAt,
+      AnnotationItem a => a.createdAt,
+      _ => DateTime(0),
+    };
 
 /// زر «كل الدروس ▾» — يفتح قائمة بالدروس التي فيها علامات أو ملاحظات
 class _LessonFilterChip extends ConsumerWidget {

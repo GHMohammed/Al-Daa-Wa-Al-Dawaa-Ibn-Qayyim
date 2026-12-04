@@ -144,19 +144,29 @@ class LessonAnchor {
       );
 }
 
-/// موضع في الكتاب (قسم + فقرة)
+/// موضع في الكتاب: قسم + فقرة، و[offset] أول حرف الكلمة داخل الفقرة
+/// (في النص الأصلي بالتشكيل) — ليعود القارئ إلى الكلمة لا إلى الفقرة فقط
 class BookPosition {
-  const BookPosition(this.section, this.paragraph);
+  const BookPosition(this.section, this.paragraph, [this.offset = 0]);
 
   final int section;
   final int paragraph;
+  final int offset;
+
+  /// الموضع نفسه عند بداية فقرته
+  BookPosition get atParagraph =>
+      offset == 0 ? this : BookPosition(section, paragraph);
 
   @override
   bool operator ==(Object other) =>
       other is BookPosition &&
       other.section == section &&
-      other.paragraph == paragraph;
+      other.paragraph == paragraph &&
+      other.offset == offset;
 
   @override
-  int get hashCode => Object.hash(section, paragraph);
+  int get hashCode => Object.hash(section, paragraph, offset);
+
+  @override
+  String toString() => 'BookPosition($section, $paragraph, $offset)';
 }

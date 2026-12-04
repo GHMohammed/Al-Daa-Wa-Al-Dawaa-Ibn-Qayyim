@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_service.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
@@ -687,6 +688,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
         ..invalidate(progressMapProvider)
         ..invalidate(listeningLogProvider)
         ..invalidate(annotationsProvider)
+        ..invalidate(readingMarksProvider)
         ..invalidate(readingPositionProvider)
         ..invalidate(lessonsProvider);
       _snack(_resultMessage(result));
@@ -716,6 +718,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
       ),
       _count(m.bookmarks, _bookmarkForms),
       '${_count(m.notes, _noteForms)}$voice',
+      if (m.readingMarks > 0) _count(m.readingMarks, _readingMarkForms),
     ];
     return showDialog<bool>(
       context: context,
@@ -753,6 +756,8 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
             ])}',
       if (r.bookmarksAdded > 0) _count(r.bookmarksAdded, _bookmarkForms),
       if (r.notesAdded > 0) _count(r.notesAdded, _noteForms),
+      if (r.readingMarksAdded > 0)
+        _count(r.readingMarksAdded, _readingMarkForms),
       if (r.daysUpdated > 0)
         'سجل ${_count(r.daysUpdated, const [
               '',
@@ -764,6 +769,14 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
     ];
     return 'تمت الاستعادة: ${parts.join('، ')}';
   }
+
+  static const _readingMarkForms = [
+    'لا علامات في الكتاب',
+    'علامة واحدة في الكتاب',
+    'علامتان في الكتاب',
+    'علامات في الكتاب',
+    'علامة في الكتاب',
+  ];
 
   static const _bookmarkForms = [
     'لا علامات',

@@ -82,6 +82,7 @@ void main() {
         AppConstants.tableBookmarks,
         AppConstants.tableNotes,
         AppConstants.tableListeningLog,
+        AppConstants.tableReadingMarks,
       ]),
     );
     final progress = await v2.query('progress');
@@ -116,6 +117,7 @@ void main() {
         AppConstants.tableBookmarks,
         AppConstants.tableNotes,
         AppConstants.tableListeningLog,
+        AppConstants.tableReadingMarks,
       ]),
     );
     await db.close();

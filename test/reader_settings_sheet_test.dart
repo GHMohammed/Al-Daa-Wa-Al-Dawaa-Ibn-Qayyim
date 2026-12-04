@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/reader_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,7 +33,11 @@ void main() {
 
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [readerIndexProvider.overrideWith((ref) async => index)],
+        overrides: [
+          readerIndexProvider.overrideWith((ref) async => index),
+          readingMarksProvider
+              .overrideWith((ref) => ReadingMarksNotifier.inMemory()),
+        ],
         child: MaterialApp(
           theme: AppTheme.lightTheme,
           home: const Directionality(
