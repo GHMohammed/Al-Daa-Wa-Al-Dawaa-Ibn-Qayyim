@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/paragraph_runs.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
@@ -18,6 +19,9 @@ class _ReaderPalette {
     required this.ink,
     required this.muted,
     required this.quran,
+    required this.hadith,
+    required this.speech,
+    required this.reference,
     required this.accent,
     required this.line,
     required this.chip,
@@ -29,6 +33,15 @@ class _ReaderPalette {
   final Color ink;
   final Color muted;
   final Color quran;
+
+  /// الأحاديث والآثار بين «»
+  final Color hadith;
+
+  /// عبارات القول («قال:»)
+  final Color speech;
+
+  /// الإحالات بين [] — أهدأ من النص، بتباين لا يقل عن 4.5:1
+  final Color reference;
   final Color accent;
   final Color line;
   final Color chip;
@@ -40,6 +53,9 @@ class _ReaderPalette {
     ink: Color(0xFF1B2A22),
     muted: Color(0xFF6B7A72),
     quran: Color(0xFF17694A),
+    hadith: Color(0xFF8A5310),
+    speech: Color(0xFF1F5E85),
+    reference: Color(0xFF56645C),
     accent: Color(0xFFA8862F),
     line: Color(0xFFE3E7E1),
     chip: Color(0xFFE6F0EA),
@@ -52,6 +68,9 @@ class _ReaderPalette {
     ink: Color(0xFF3B2F1E),
     muted: Color(0xFF8A775B),
     quran: Color(0xFF2F6B4C),
+    hadith: Color(0xFF7E4A0E),
+    speech: Color(0xFF285879),
+    reference: Color(0xFF6B5A40),
     accent: Color(0xFFA9822F),
     line: Color(0xFFE2D6BF),
     chip: Color(0xFFE8DCC4),
@@ -64,6 +83,9 @@ class _ReaderPalette {
     ink: Color(0xFFE3E9E5),
     muted: Color(0xFF8D9D95),
     quran: Color(0xFF7FCBA4),
+    hadith: Color(0xFFE6B27A),
+    speech: Color(0xFF85BEE3),
+    reference: Color(0xFF8D9D95),
     accent: Color(0xFFD5B366),
     line: Color(0xFF1E2925),
     chip: Color(0xFF17302A),
@@ -205,6 +227,7 @@ class _ReaderState extends ConsumerState<_Reader> {
                     itemCount: index.items.length,
                     itemBuilder: (_, i) => _ItemView(
                       item: index.items[i],
+                      section: index.book.sections[index.items[i].section],
                       pal: pal,
                       settings: settings,
                       onLesson: _openLesson,
@@ -379,17 +402,17 @@ class _BottomBar extends StatelessWidget {
 class _ItemView extends StatelessWidget {
   const _ItemView({
     required this.item,
+    required this.section,
     required this.pal,
     required this.settings,
     required this.onLesson,
   });
 
   final ReaderItem item;
+  final BookSection section;
   final _ReaderPalette pal;
   final ReaderSettings settings;
   final ValueChanged<int> onLesson;
-
-  static final _quran = RegExp('﴿[^﴾]*﴾');
 
   @override
   Widget build(BuildContext context) {
@@ -459,7 +482,7 @@ class _ItemView extends StatelessWidget {
         return Padding(
           padding: EdgeInsets.only(bottom: size * 0.7),
           child: Text.rich(
-            TextSpan(children: _spans(item.text)),
+            TextSpan(children: _spans()),
             textAlign: TextAlign.justify,
             style: TextStyle(
               color: pal.ink,
@@ -471,20 +494,29 @@ class _ItemView extends StatelessWidget {
     }
   }
 
-  /// الآيات بين ﴿﴾ بلون مميز
-  List<InlineSpan> _spans(String text) {
-    final spans = <InlineSpan>[];
-    var last = 0;
-    for (final m in _quran.allMatches(text)) {
-      if (m.start > last) {
-        spans.add(TextSpan(text: text.substring(last, m.start)));
-      }
-      spans.add(TextSpan(text: m.group(0), style: TextStyle(color: pal.quran)));
-      last = m.end;
-    }
-    if (last < text.length) spans.add(TextSpan(text: text.substring(last)));
-    return spans;
+  /// الآيات والأحاديث وعبارات القول والإحالات بألوانها
+  List<InlineSpan> _spans() {
+    final speech = [
+      for (final m in section.marksIn(item.paragraph)) (m.start, m.end),
+    ];
+    return [
+      for (final run in paragraphRuns(
+        item.text,
+        speech: speech,
+        tashkeel: settings.tashkeel,
+      ))
+        TextSpan(text: run.text, style: _styleOf(run.kind)),
+    ];
   }
+
+  TextStyle? _styleOf(RunKind kind) => switch (kind) {
+        RunKind.plain => null,
+        RunKind.quran => TextStyle(color: pal.quran),
+        RunKind.hadith => TextStyle(color: pal.hadith),
+        RunKind.speech => TextStyle(color: pal.speech),
+        RunKind.reference =>
+          TextStyle(color: pal.reference, fontSize: settings.fontSize * 0.8),
+      };
 }
 
 class _SettingsSheet extends ConsumerWidget {
@@ -548,7 +580,18 @@ class _SettingsSheet extends ConsumerWidget {
             showSelectedIcon: false,
             onSelectionChanged: (s) => notifier.setSpacing(s.first),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.xs),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('إظهار التشكيل'),
+            subtitle: Text(
+              'الآيات تبقى مشكولة دائماً',
+              style: text.labelSmall?.copyWith(color: colors.textMuted),
+            ),
+            value: settings.tashkeel,
+            onChanged: notifier.setTashkeel,
+          ),
+          const SizedBox(height: AppSpacing.xs),
           label('لون الصفحة'),
           Row(
             children: [
