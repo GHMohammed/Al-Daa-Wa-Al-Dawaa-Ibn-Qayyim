@@ -260,9 +260,9 @@ enum ReaderSpacing {
 /// لإضافة خط: سجّله في pubspec.yaml ثم أضف قيمة هنا
 enum ReaderFont {
   thmanyah('ثمانية', 'Thmanyah Sans', 1.0),
-  amiri('أميري', 'Amiri', 1.08),
-  notoNaskh('نوتو نسخ', 'Noto Naskh Arabic', 1.0),
-  scheherazade('شهرزاد', 'Scheherazade New', 1.2);
+  amiri('Amiri', 'Amiri', 1.08),
+  notoNaskh('Noto Naskh', 'Noto Naskh Arabic', 1.0),
+  scheherazade('Scheherazade', 'Scheherazade New', 1.2);
 
   const ReaderFont(this.label, this.family, this.scale);
   final String label;
@@ -270,14 +270,27 @@ enum ReaderFont {
   final double scale;
 }
 
+/// نمط تلوين النص: الآيات والأحاديث وعبارات القول والإحالات.
+/// الألوان نفسها في القارئ (_ReaderPalette)، مضبوطة لكل لون صفحة
+enum ReaderColors {
+  original('الأصلي'),
+  classic('كلاسيكي'),
+  quranHadith('الآيات والأحاديث'),
+  none('بلا تلوين');
+
+  const ReaderColors(this.label);
+  final String label;
+}
+
 @immutable
 class ReaderSettings {
   const ReaderSettings({
     this.fontSize = 19,
     this.spacing = ReaderSpacing.normal,
-    this.theme,
+    this.theme = ReaderTheme.dark,
     this.tashkeel = true,
-    this.font = ReaderFont.thmanyah,
+    this.font = ReaderFont.scheherazade,
+    this.colors = ReaderColors.classic,
   });
 
   static const double minFont = 15;
@@ -286,13 +299,15 @@ class ReaderSettings {
   final double fontSize;
   final ReaderSpacing spacing;
 
-  /// null = يتبع وضع التطبيق (فاتح/داكن)
-  final ReaderTheme? theme;
+  /// لون الصفحة — الداكن افتراضياً
+  final ReaderTheme theme;
 
   /// إظهار التشكيل (الحركات) — الآيات تبقى مشكولة دائماً
   final bool tashkeel;
 
   final ReaderFont font;
+
+  final ReaderColors colors;
 
   /// حجم نص الكتاب الفعلي بعد معامل الخط
   double get textSize => fontSize * font.scale;
@@ -303,6 +318,7 @@ class ReaderSettings {
     ReaderTheme? theme,
     bool? tashkeel,
     ReaderFont? font,
+    ReaderColors? colors,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -310,6 +326,7 @@ class ReaderSettings {
         theme: theme ?? this.theme,
         tashkeel: tashkeel ?? this.tashkeel,
         font: font ?? this.font,
+        colors: colors ?? this.colors,
       );
 }
 
@@ -328,6 +345,7 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   static const _theme = 'reader_theme';
   static const _tashkeel = 'reader_tashkeel';
   static const _fontKey = 'reader_font';
+  static const _colors = 'reader_colors';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -339,13 +357,24 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
       spacing:
           ReaderSpacing.values.where((s) => s.name == spacing).firstOrNull ??
               state.spacing,
-      theme: ReaderTheme.values.where((t) => t.name == theme).firstOrNull,
+      theme: ReaderTheme.values.where((t) => t.name == theme).firstOrNull ??
+          state.theme,
       tashkeel: prefs.getBool(_tashkeel) ?? state.tashkeel,
       font: ReaderFont.values
               .where((f) => f.name == prefs.getString(_fontKey))
               .firstOrNull ??
           state.font,
+      colors: ReaderColors.values
+              .where((c) => c.name == prefs.getString(_colors))
+              .firstOrNull ??
+          state.colors,
     );
+  }
+
+  Future<void> setColors(ReaderColors colors) async {
+    state = state.copyWith(colors: colors);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_colors, colors.name);
   }
 
   Future<void> setFont(ReaderFont font) async {

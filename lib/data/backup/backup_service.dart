@@ -35,6 +35,7 @@ abstract final class BackupService {
     'reader_theme',
     'reader_tashkeel',
     'reader_font',
+    'reader_colors',
   ];
 
   /// موضع القراءة يُستعاد فقط إن لم يكن للمستخدم موضع؛ والبقية لا تُستعاد
@@ -181,7 +182,8 @@ abstract final class BackupService {
         // نسخة من إصدار سابق لا تحمل إصدار النص: موضعها على النص الأول،
         // فيُحوَّل عند قراءته (ReadingPositionNotifier)
         final version = preview.data.prefs[_readingTextVersionKey];
-        await prefs.setInt(_readingTextVersionKey, version is int ? version : 1);
+        await prefs.setInt(
+            _readingTextVersionKey, version is int ? version : 1);
       }
       return result;
     } catch (_) {

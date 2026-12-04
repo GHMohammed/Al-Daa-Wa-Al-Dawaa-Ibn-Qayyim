@@ -99,13 +99,64 @@ class _ReaderPalette {
     dark: true,
   );
 
-  static _ReaderPalette of(ReaderTheme? theme, Brightness app) =>
-      switch (theme) {
-        ReaderTheme.light => light,
-        ReaderTheme.sepia => sepia,
-        ReaderTheme.dark => night,
-        null => app == Brightness.dark ? night : light,
-      };
+  static _ReaderPalette of(
+    ReaderTheme? theme,
+    Brightness app, [
+    ReaderColors colors = ReaderColors.original,
+  ]) {
+    final t = theme ??
+        (app == Brightness.dark ? ReaderTheme.dark : ReaderTheme.light);
+    final base = switch (t) {
+      ReaderTheme.light => light,
+      ReaderTheme.sepia => sepia,
+      ReaderTheme.dark => night,
+    };
+    return base._withColors(colors, t);
+  }
+
+  _ReaderPalette _copy({
+    required Color quran,
+    required Color hadith,
+    required Color speech,
+    required Color reference,
+  }) =>
+      _ReaderPalette(
+        bg: bg,
+        ink: ink,
+        muted: muted,
+        quran: quran,
+        hadith: hadith,
+        speech: speech,
+        reference: reference,
+        accent: accent,
+        line: line,
+        chip: chip,
+        onChip: onChip,
+        dark: dark,
+      );
+
+  /// ألوان نمط التلوين على هذه الصفحة. كل لون هنا بتباين لا يقل عن 4.5:1
+  /// على خلفية صفحته (فاتح، ورقي، داكن بالترتيب)
+  _ReaderPalette _withColors(ReaderColors colors, ReaderTheme theme) {
+    Color pick(int light, int sepia, int night) => Color(switch (theme) {
+          ReaderTheme.light => light,
+          ReaderTheme.sepia => sepia,
+          ReaderTheme.dark => night,
+        });
+    return switch (colors) {
+      ReaderColors.original => this,
+      ReaderColors.classic => _copy(
+          quran: pick(0xFF9B1C1C, 0xFF8E1B1B, 0xFFF08A8A),
+          hadith: pick(0xFF1E6B3A, 0xFF2F6B4C, 0xFF7FCBA4),
+          speech: pick(0xFF8A5310, 0xFF7E4A0E, 0xFFE6B27A),
+          reference: reference,
+        ),
+      ReaderColors.quranHadith =>
+        _copy(quran: quran, hadith: hadith, speech: ink, reference: reference),
+      ReaderColors.none =>
+        _copy(quran: ink, hadith: ink, speech: ink, reference: ink),
+    };
+  }
 }
 
 class ReaderScreen extends ConsumerWidget {
@@ -235,8 +286,7 @@ class _ReaderState extends ConsumerState<_Reader> {
       return found;
     }
 
-    final box =
-        find(_paragraphKeys[item]?.currentContext?.findRenderObject());
+    final box = find(_paragraphKeys[item]?.currentContext?.findRenderObject());
     return box != null && box.attached && box.hasSize ? box : null;
   }
 
@@ -244,10 +294,12 @@ class _ReaderState extends ConsumerState<_Reader> {
   List<TextRun> _runsOf(int item) {
     final it = widget.index.items[item];
     final section = widget.index.book.sections[it.section];
+    final settings = ref.read(readerSettingsProvider);
     return paragraphRuns(
       it.text,
       speech: [for (final m in section.marksIn(it.paragraph)) (m.start, m.end)],
-      tashkeel: ref.read(readerSettingsProvider).tashkeel,
+      tashkeel: settings.tashkeel,
+      pageBreaks: section.pageBreaksIn(it.paragraph),
     );
   }
 
@@ -292,11 +344,13 @@ class _ReaderState extends ConsumerState<_Reader> {
     // موضع عند عنوان أو «فصل» أو زر درس: الكلمة هي أول الفقرة التي بعده
     final atParagraph = items[i].kind == ReaderItemKind.paragraph;
     if (!atParagraph) {
-      final next = i + 1 + items
-          .skip(i + 1)
-          .take(4)
-          .toList()
-          .indexWhere((it) => it.kind == ReaderItemKind.paragraph);
+      final next = i +
+          1 +
+          items
+              .skip(i + 1)
+              .take(4)
+              .toList()
+              .indexWhere((it) => it.kind == ReaderItemKind.paragraph);
       if (next <= i) return;
       i = next;
       pos = BookPosition(items[i].section, items[i].paragraph);
@@ -321,9 +375,8 @@ class _ReaderState extends ConsumerState<_Reader> {
     }
     final runs = _runsOf(i);
     final display = originalToDisplay(item.text, runs, pos.offset);
-    final lineTop = para
-        .getOffsetForCaret(TextPosition(offset: display), Rect.zero)
-        .dy;
+    final lineTop =
+        para.getOffsetForCaret(TextPosition(offset: display), Rect.zero).dy;
     if (lineTop > 0) {
       // فراغ صغير فوق السطر حتى لا يلتصق بالحافة
       final target = lineTop - 8;
@@ -507,7 +560,8 @@ class _ReaderState extends ConsumerState<_Reader> {
               ),
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: Text(mark.label == null ? 'تسمية العلامة' : 'تعديل الاسم'),
+                title:
+                    Text(mark.label == null ? 'تسمية العلامة' : 'تعديل الاسم'),
                 onTap: () => Navigator.pop(ctx, 'rename'),
               ),
               ListTile(
@@ -573,7 +627,11 @@ class _ReaderState extends ConsumerState<_Reader> {
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(readerSettingsProvider);
-    final pal = _ReaderPalette.of(settings.theme, Theme.of(context).brightness);
+    final pal = _ReaderPalette.of(
+      settings.theme,
+      Theme.of(context).brightness,
+      settings.colors,
+    );
     final index = widget.index;
     final marks = <(int, int), List<ReadingMark>>{};
     for (final m in ref.watch(readingMarksProvider)) {
@@ -635,10 +693,9 @@ class _ReaderState extends ConsumerState<_Reader> {
                           pal: pal,
                           settings: settings,
                           onLesson: _openLesson,
-                          textKey:
-                              _paragraphKeys.putIfAbsent(i, GlobalKey.new),
-                          marks: marks[(item.section, item.paragraph)] ??
-                              const [],
+                          textKey: _paragraphKeys.putIfAbsent(i, GlobalKey.new),
+                          marks:
+                              marks[(item.section, item.paragraph)] ?? const [],
                           flash: flash != null && flash.$1 == i
                               ? (flash.$2, flash.$3)
                               : null,
@@ -961,11 +1018,19 @@ class _ItemView extends StatelessWidget {
         tashkeel: settings.tashkeel,
         marks: [for (final m in marks) (m.offset, m.offset + m.length)],
         flash: flash,
+        pageBreaks: section.pageBreaksIn(item.paragraph),
       ))
-        TextSpan(
-          text: run.text,
-          style: _withTag(_styleOf(run.kind), run.tag),
-        ),
+        if (run.kind == RunKind.pageBreak) ...[
+          if (run.text.length > 1) const TextSpan(text: '\n'),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: _PageDivider(page: run.page!, pal: pal),
+          ),
+        ] else
+          TextSpan(
+            text: run.text,
+            style: _withTag(_styleOf(run.kind), run.tag),
+          ),
     ];
   }
 
@@ -986,6 +1051,7 @@ class _ItemView extends StatelessWidget {
         RunKind.speech => TextStyle(color: pal.speech),
         RunKind.reference =>
           TextStyle(color: pal.reference, fontSize: settings.textSize * 0.8),
+        RunKind.pageBreak => null,
       };
 }
 
@@ -998,10 +1064,7 @@ class _SettingsSheet extends ConsumerWidget {
     final notifier = ref.read(readerSettingsProvider.notifier);
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
-    final current = settings.theme ??
-        (Theme.of(context).brightness == Brightness.dark
-            ? ReaderTheme.dark
-            : ReaderTheme.light);
+    final current = settings.theme;
 
     Widget label(String s) => Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.xs),
@@ -1069,6 +1132,32 @@ class _SettingsSheet extends ConsumerWidget {
             onChanged: notifier.setTashkeel,
           ),
           const SizedBox(height: AppSpacing.xs),
+          label('التلوين'),
+          SegmentedButton<ReaderColors>(
+            segments: [
+              for (final c in ReaderColors.values)
+                ButtonSegment(
+                  value: c,
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(c.label, maxLines: 1, softWrap: false),
+                  ),
+                ),
+            ],
+            selected: {settings.colors},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => notifier.setColors(s.first),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          _ColorsSample(
+            pal: _ReaderPalette.of(
+              settings.theme,
+              Theme.of(context).brightness,
+              settings.colors,
+            ),
+            settings: settings,
+          ),
+          const SizedBox(height: AppSpacing.md),
           label('لون الصفحة'),
           Row(
             children: [
@@ -1091,78 +1180,172 @@ class _SettingsSheet extends ConsumerWidget {
   }
 }
 
-/// اختيار خط القراءة — كل بطاقة تعرض عيّنة بالخط نفسه
+/// اختيار خط القراءة بشكل «تباعد الأسطر»، واسم كل خط مكتوب به
 class _FontPicker extends StatelessWidget {
   const _FontPicker({required this.selected, required this.onSelected});
 
   final ReaderFont selected;
   final ValueChanged<ReaderFont> onSelected;
 
-  static const _sample = 'الدُّعَاءُ مِنْ أَنْفَعِ الْأَدْوِيَةِ';
-
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final text = Theme.of(context).textTheme;
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: AppSpacing.sm,
-      crossAxisSpacing: AppSpacing.sm,
-      childAspectRatio: 2.3,
-      children: [
+    return SegmentedButton<ReaderFont>(
+      segments: [
         for (final f in ReaderFont.values)
-          Semantics(
-            button: true,
-            selected: f == selected,
-            label: 'خط ${f.label}',
-            excludeSemantics: true,
-            child: Material(
-              color: f == selected ? colors.accentContainer : null,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                side: BorderSide(
-                  color: f == selected
-                      ? colors.brand
-                      : Theme.of(context).dividerColor,
-                  width: f == selected ? 2 : 1,
-                ),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                onTap: () => onSelected(f),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        _sample,
-                        maxLines: 1,
-                        overflow: TextOverflow.fade,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontFamily: f.family,
-                          fontSize: 16 * f.scale,
-                          height: 1.6,
-                        ),
-                      ),
-                      Text(
-                        f.label,
-                        style:
-                            text.labelSmall?.copyWith(color: colors.textMuted),
-                      ),
-                    ],
-                  ),
+          ButtonSegment(
+            value: f,
+            label: Semantics(
+              label: 'خط ${f.label}',
+              excludeSemantics: true,
+              // الاسم الطويل (Scheherazade) يصغر ليتسع بدل أن يُقصّ
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  f.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style:
+                      TextStyle(fontFamily: f.family, fontSize: 14 * f.scale),
                 ),
               ),
             ),
           ),
       ],
+      selected: {selected},
+      showSelectedIcon: false,
+      onSelectionChanged: (s) => onSelected(s.first),
+    );
+  }
+}
+
+/// فاصل بداية صفحة مطبوعة: شرطات حول رقمها، بعرض النص كله
+class _PageDivider extends StatelessWidget {
+  const _PageDivider({required this.page, required this.pal});
+
+  final int page;
+  final _ReaderPalette pal;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget dashes() => Expanded(
+          child: CustomPaint(
+            size: const Size.fromHeight(1),
+            painter: _DashPainter(pal.muted.withValues(alpha: 0.6)),
+          ),
+        );
+    // ليس جزءاً من النص: لا يُحدَّد ولا يُنسخ مع الفقرة
+    return SelectionContainer.disabled(
+      child: Semantics(
+        label: 'بداية الصفحة $page',
+        excludeSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: SizedBox(
+            width: double.infinity,
+            child: Row(
+              children: [
+                dashes(),
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                  child: Text(
+                    '$page',
+                    style: TextStyle(
+                      color: pal.muted,
+                      fontSize: 12,
+                      height: 1.2,
+                      fontFamily: AppTypography.fontFamily,
+                    ),
+                  ),
+                ),
+                dashes(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashPainter extends CustomPainter {
+  const _DashPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2;
+    final y = size.height / 2;
+    for (var x = 0.0; x < size.width; x += 9) {
+      canvas.drawLine(Offset(x, y), Offset(x + 5, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter old) => old.color != color;
+}
+
+/// عيّنة سطر واحد تُظهر نمط التلوين على لون الصفحة الحالي
+class _ColorsSample extends StatelessWidget {
+  const _ColorsSample({required this.pal, required this.settings});
+
+  final _ReaderPalette pal;
+  final ReaderSettings settings;
+
+  static const _text =
+      'قَالَ: ﴿الْحَمْدُ لِلَّهِ﴾ «الدُّعَاءُ دَوَاءٌ» [الفاتحة: ٢]';
+
+  @override
+  Widget build(BuildContext context) {
+    final size = 15.0 * settings.font.scale;
+    Color colorOf(RunKind k) => switch (k) {
+          RunKind.plain => pal.ink,
+          RunKind.quran => pal.quran,
+          RunKind.hadith => pal.hadith,
+          RunKind.speech => pal.speech,
+          RunKind.reference => pal.reference,
+          RunKind.pageBreak => pal.muted,
+        };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: pal.bg,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            for (final run in paragraphRuns(
+              _text,
+              speech: const [(0, 6)],
+              tashkeel: settings.tashkeel,
+            ))
+              TextSpan(
+                text: run.text,
+                style: TextStyle(
+                  color: colorOf(run.kind),
+                  fontSize: run.kind == RunKind.reference ? size * 0.8 : null,
+                ),
+              ),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.fade,
+        softWrap: false,
+        semanticsLabel: 'عيّنة التلوين',
+        style: TextStyle(
+          fontFamily: settings.font.family,
+          fontSize: size,
+          height: 1.7,
+        ),
+      ),
     );
   }
 }

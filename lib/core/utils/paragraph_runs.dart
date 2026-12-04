@@ -15,7 +15,14 @@ enum RunKind {
 
   /// إحالة بين [] مثل [سورة النساء: ٣١]
   reference,
+
+  /// فاصل بداية صفحة مطبوعة — يُعرض ولا يقابله شيء في النص الأصلي
+  pageBreak,
 }
+
+/// نص مقطع الفاصل: سطر جديد ثم عنصر الفاصل (حرف واحد كما يعدّه Flutter
+/// لعنصر مضمَّن). في أول الفقرة بلا سطر جديد
+const pageBreakText = '\n￼';
 
 /// تمييز فوق اللون: علامة حفظها القارئ، أو وميض الكلمة التي عاد إليها
 enum RunTag { none, mark, flash }
@@ -29,6 +36,7 @@ class TextRun {
     this.start, [
     int? end,
     this.tag = RunTag.none,
+    this.page,
   ]) : end = end ?? start + text.length;
 
   final RunKind kind;
@@ -36,6 +44,9 @@ class TextRun {
   final int start;
   final int end;
   final RunTag tag;
+
+  /// رقم الصفحة المطبوعة لمقطع الفاصل
+  final int? page;
 
   @override
   String toString() => '$kind($text)';
@@ -58,8 +69,14 @@ List<TextRun> paragraphRuns(
   bool tashkeel = true,
   Iterable<(int, int)> marks = const [],
   (int, int)? flash,
+  Iterable<(int, int)> pageBreaks = const [],
 }) {
   if (text.isEmpty) return const [];
+  // (موضع، صفحة): يبدأ عنده مقطع جديد يسبقه الفاصل
+  final breaks = {
+    for (final (offset, page) in pageBreaks)
+      if (offset >= 0 && offset < text.length) offset: page,
+  };
   final kinds = Uint8List(text.length);
   final tags = Uint8List(text.length);
 
@@ -104,15 +121,31 @@ List<TextRun> paragraphRuns(
   paintPairs('﴿', '﴾', RunKind.quran);
 
   final runs = <TextRun>[];
+  void pageBreak(int at) => runs.add(
+        TextRun(
+          RunKind.pageBreak,
+          at == 0 ? pageBreakText.substring(1) : pageBreakText,
+          at,
+          at,
+          RunTag.none,
+          breaks[at],
+        ),
+      );
+
+  if (breaks.containsKey(0)) pageBreak(0);
   var start = 0;
   for (var i = 1; i <= text.length; i++) {
-    if (i < text.length && kinds[i] == kinds[start] && tags[i] == tags[start]) {
+    if (i < text.length &&
+        kinds[i] == kinds[start] &&
+        tags[i] == tags[start] &&
+        !breaks.containsKey(i)) {
       continue;
     }
     final kind = RunKind.values[kinds[start]];
     var piece = text.substring(start, i);
     if (!tashkeel && kind != RunKind.quran) piece = stripTashkeel(piece);
     runs.add(TextRun(kind, piece, start, i, RunTag.values[tags[start]]));
+    if (breaks.containsKey(i)) pageBreak(i);
     start = i;
   }
   return runs;

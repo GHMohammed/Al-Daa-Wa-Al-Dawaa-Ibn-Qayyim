@@ -83,8 +83,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await openReader(tester, target);
 
-    final text = index.book.sections[target.section]
-        .paragraphs[target.paragraph];
+    final text =
+        index.book.sections[target.section].paragraphs[target.paragraph];
     final (start, end) = wordAt(text, target.offset);
     final word = text.substring(start, end);
 
@@ -122,8 +122,8 @@ void main() {
 
   testWidgets('a reader mark is drawn on its word', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final text = index.book.sections[target.section]
-        .paragraphs[target.paragraph];
+    final text =
+        index.book.sections[target.section].paragraphs[target.paragraph];
     final (start, end) = wordAt(text, target.offset);
     final mark = ReadingMark(
       id: 1,
@@ -171,5 +171,39 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  testWidgets('word position works after a page divider in the paragraph',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    // فقرة طويلة فيها بداية صفحة في وسطها، وكلمة بعيدة بعد الفاصل
+    BookPosition? at;
+    final sections = index.book.sections;
+    for (var s = 0; s < sections.length && at == null; s++) {
+      for (final b in sections[s].pageBreaks) {
+        final text = sections[s].paragraphs[b.paragraph];
+        if (b.offset > 0 && text.length - b.offset > 1200) {
+          final (start, _) = wordAt(text, b.offset + 900);
+          at = BookPosition(s, b.paragraph, start);
+          break;
+        }
+      }
+    }
+    expect(at, isNotNull);
+    await openReader(tester, at!, resume: true);
+    final text = sections[at.section].paragraphs[at.paragraph];
+    final (start, end) = wordAt(text, at.offset);
+    expect(
+      highlighted(tester).map((s) => s.text),
+      contains(text.substring(start, end)),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final saved = (await SharedPreferences.getInstance())
+        .getStringList(readingPositionKey)!;
+    final offset = int.parse(saved[2]);
+    expect(offset, lessThanOrEqualTo(at.offset));
+    expect(at.offset - offset, lessThan(120));
   });
 }

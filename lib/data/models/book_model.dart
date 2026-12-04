@@ -103,6 +103,14 @@ class BookSection {
     return result;
   }
 
+  /// بدايات الصفحات داخل فقرة: (حرف، صفحة). بداية القسم نفسه لا تُعدّ،
+  /// فرقم صفحته ظاهر في الفهرس وعنوانه فوقها مباشرة
+  List<(int, int)> pageBreaksIn(int paragraph) => [
+        for (final b in pageBreaks)
+          if (b.paragraph == paragraph && !(b.paragraph == 0 && b.offset == 0))
+            (b.offset, b.page),
+      ];
+
   /// عبارات القول في فقرة معيّنة
   Iterable<TextMark> marksIn(int paragraph) =>
       marks.where((m) => m.paragraph == paragraph);

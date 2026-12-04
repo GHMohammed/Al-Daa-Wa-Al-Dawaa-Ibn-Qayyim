@@ -53,7 +53,8 @@ void main() {
 
   test('a selection grows to whole words', () {
     const text = 'إن الدعاء من أنفع الأدوية';
-    final (s, e) = expandToWords(text, text.indexOf('عاء'), text.indexOf('فع') + 1);
+    final (s, e) =
+        expandToWords(text, text.indexOf('عاء'), text.indexOf('فع') + 1);
     expect(text.substring(s, e), 'الدعاء من أنفع');
     // مسافات على الطرفين لا تُحسب
     final (s2, e2) = expandToWords(text, 2, 4);
@@ -80,5 +81,36 @@ void main() {
     final long = markSnippet('كلمة ' * 30);
     expect(long.length, lessThanOrEqualTo(61));
     expect(long, endsWith('…'));
+  });
+
+  test('a page break adds a divider run that takes no original text', () {
+    const text = 'قَالَ: «الدُّعَاءُ» نَافِعٌ جِدًّا';
+    final at = text.indexOf('نَافِعٌ');
+    for (final tashkeel in [true, false]) {
+      final runs = paragraphRuns(
+        text,
+        tashkeel: tashkeel,
+        pageBreaks: [(at, 12), (0, 11)],
+      );
+      expect(runs.first.kind, RunKind.pageBreak);
+      expect(runs.first.page, 11);
+      expect(runs.first.text.length, 1);
+      final mid =
+          runs.indexWhere((r) => r.kind == RunKind.pageBreak && r.page == 12);
+      expect(runs[mid].start, at);
+      expect(runs[mid].end, at);
+      expect(runs[mid].text, pageBreakText);
+      // الكلمة بعد الفاصل والتي قبله تعودان إلى موضعيهما في النص الأصلي
+      for (final word in [at, text.indexOf('«')]) {
+        final display = originalToDisplay(text, runs, word);
+        expect(displayToOriginal(text, runs, display), word);
+      }
+      // ولمس الفاصل نفسه يعطي بداية الصفحة
+      final shown = runs.map((r) => r.text).join();
+      expect(
+        displayToOriginal(text, runs, shown.indexOf('￼', 2)),
+        at,
+      );
+    }
   });
 }

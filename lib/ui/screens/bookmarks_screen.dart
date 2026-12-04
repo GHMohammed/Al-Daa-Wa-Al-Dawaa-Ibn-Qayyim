@@ -55,10 +55,10 @@ class BookmarksScreen extends ConsumerWidget {
         : (byKind.where((i) => i.lessonId == lessonFilter).toList()
           ..sort((a, b) => a.position.compareTo(b.position)));
     // علامات الكتاب لا تتبع درساً، فتغيب عند تصفية درس
-    final bookMarks = lessonFilter == null &&
-            (kind == _Kind.all || kind == _Kind.book)
-        ? marks
-        : const <ReadingMark>[];
+    final bookMarks =
+        lessonFilter == null && (kind == _Kind.all || kind == _Kind.book)
+            ? marks
+            : const <ReadingMark>[];
     final items = <Object>[...audio, ...bookMarks];
     if (lessonFilter == null) {
       items.sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));

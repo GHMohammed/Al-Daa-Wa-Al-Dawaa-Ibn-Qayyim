@@ -21,8 +21,11 @@ void main() {
 
     final first = ProviderContainer();
     final defaults = await loaded(first);
-    expect(defaults.font, ReaderFont.thmanyah);
+    expect(defaults.font, ReaderFont.scheherazade);
+    expect(defaults.spacing, ReaderSpacing.normal);
     expect(defaults.tashkeel, isTrue);
+    expect(defaults.colors, ReaderColors.classic);
+    expect(defaults.theme, ReaderTheme.dark);
     await first.read(readerSettingsProvider.notifier).setFont(ReaderFont.amiri);
     await first.read(readerSettingsProvider.notifier).setTashkeel(false);
     first.dispose();
@@ -35,10 +38,36 @@ void main() {
     second.dispose();
   });
 
+  test('colour style and page colour persist', () async {
+    SharedPreferences.setMockInitialValues({});
+    final first = ProviderContainer();
+    await loaded(first);
+    await first
+        .read(readerSettingsProvider.notifier)
+        .setColors(ReaderColors.quranHadith);
+    await first
+        .read(readerSettingsProvider.notifier)
+        .setTheme(ReaderTheme.sepia);
+    first.dispose();
+
+    final second = ProviderContainer();
+    final reloaded = await loaded(second);
+    expect(reloaded.colors, ReaderColors.quranHadith);
+    expect(reloaded.theme, ReaderTheme.sepia);
+    second.dispose();
+  });
+
+  test('a removed colour style falls back to the default', () async {
+    SharedPreferences.setMockInitialValues({'reader_colors': 'calm'});
+    final c = ProviderContainer();
+    expect((await loaded(c)).colors, ReaderColors.classic);
+    c.dispose();
+  });
+
   test('an unknown saved font falls back to the default', () async {
     SharedPreferences.setMockInitialValues({'reader_font': 'removed_font'});
     final c = ProviderContainer();
-    expect((await loaded(c)).font, ReaderFont.thmanyah);
+    expect((await loaded(c)).font, ReaderFont.scheherazade);
     c.dispose();
   });
 
