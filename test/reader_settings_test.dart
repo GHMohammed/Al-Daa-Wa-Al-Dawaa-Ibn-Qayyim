@@ -88,4 +88,12 @@ void main() {
       expect(File(licence).existsSync(), isTrue, reason: licence);
     }
   });
+
+  test('pinching scales the font in half steps within the limits', () {
+    expect(ReaderSettings.pinched(20, 1), 20);
+    expect(ReaderSettings.pinched(20, 1.12), 22.5);
+    expect(ReaderSettings.pinched(20, 0.9), 18);
+    expect(ReaderSettings.pinched(20, 3), ReaderSettings.maxFont);
+    expect(ReaderSettings.pinched(20, 0.2), ReaderSettings.minFont);
+  });
 }

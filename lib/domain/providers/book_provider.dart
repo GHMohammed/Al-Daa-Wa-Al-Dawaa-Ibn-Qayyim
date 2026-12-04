@@ -296,6 +296,11 @@ class ReaderSettings {
   static const double minFont = 15;
   static const double maxFont = 30;
 
+  /// حجم الخط بعد التكبير بإصبعين: [start] حجمه عند بدء القرص، و[scale]
+  /// نسبة المسافة بين الإصبعين الآن إلى أولها. بخطوات نصف نقطة، ضمن الحدّين
+  static double pinched(double start, double scale) =>
+      ((start * scale * 2).round() / 2).clamp(minFont, maxFont);
+
   final double fontSize;
   final ReaderSpacing spacing;
 

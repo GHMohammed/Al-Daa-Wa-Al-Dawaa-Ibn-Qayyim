@@ -241,6 +241,43 @@ class _ReaderState extends ConsumerState<_Reader> {
   /// الموضع عند الإغلاق؛ يُحسب في deactivate والنص ما زال معروضاً
   BookPosition? _closing;
 
+  /// الأصابع على النص الآن — بإصبعين يتغيّر حجم الخط
+  final _pointers = <int, Offset>{};
+
+  /// عند بدء القرص: المسافة بين الإصبعين وحجم الخط. null حين لا قرص
+  (double spread, double font)? _pinch;
+
+  double get _spread {
+    final p = _pointers.values.take(2).toList();
+    return (p[0] - p[1]).distance;
+  }
+
+  void _pointerDown(PointerDownEvent e) {
+    _pointers[e.pointer] = e.position;
+    if (_pointers.length == 2) {
+      // التمرير يتوقف أثناء القرص حتى لا تتحرك الصفحة مع الأصابع
+      setState(
+        () => _pinch = (_spread, ref.read(readerSettingsProvider).fontSize),
+      );
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.position;
+    final pinch = _pinch;
+    if (pinch == null || pinch.$1 < 1 || _pointers.length != 2) return;
+    final size = ReaderSettings.pinched(pinch.$2, _spread / pinch.$1);
+    if (size != ref.read(readerSettingsProvider).fontSize) {
+      unawaited(ref.read(readerSettingsProvider.notifier).setFontSize(size));
+    }
+  }
+
+  void _pointerUp(PointerEvent e) {
+    _pointers.remove(e.pointer);
+    if (_pinch != null && _pointers.length < 2) setState(() => _pinch = null);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -724,64 +761,74 @@ class _ReaderState extends ConsumerState<_Reader> {
                 onSettings: () => _showSettings(context),
               ),
               Expanded(
-                child: SelectionArea(
-                  key: _listKey,
-                  contextMenuBuilder: (ctx, region) =>
-                      AdaptiveTextSelectionToolbar.buttonItems(
-                    anchors: region.contextMenuAnchors,
-                    buttonItems: [
-                      ..._markButtons(region),
-                      ...region.contextMenuButtonItems,
-                    ],
-                  ),
-                  child: ScrollablePositionedList.builder(
-                    itemScrollController: _scroll,
-                    itemPositionsListener: _positions,
-                    initialScrollIndex: _top.value,
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg + 2,
-                      AppSpacing.sm,
-                      AppSpacing.lg + 2,
-                      AppSpacing.xxxl,
+                child: Listener(
+                  onPointerDown: _pointerDown,
+                  onPointerMove: _pointerMove,
+                  onPointerUp: _pointerUp,
+                  onPointerCancel: _pointerUp,
+                  child: SelectionArea(
+                    key: _listKey,
+                    contextMenuBuilder: (ctx, region) =>
+                        AdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: region.contextMenuAnchors,
+                      buttonItems: [
+                        ..._markButtons(region),
+                        ...region.contextMenuButtonItems,
+                      ],
                     ),
-                    itemCount: index.items.length,
-                    itemBuilder: (_, i) {
-                      final item = index.items[i];
-                      if (item.kind != ReaderItemKind.paragraph) {
-                        return _ItemView(
-                          item: item,
-                          section: index.book.sections[item.section],
-                          pal: pal,
-                          settings: settings,
-                          onLesson: _openLesson,
+                    child: ScrollablePositionedList.builder(
+                      itemScrollController: _scroll,
+                      itemPositionsListener: _positions,
+                      initialScrollIndex: _top.value,
+                      physics: _pinch != null
+                          ? const NeverScrollableScrollPhysics()
+                          : null,
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg + 2,
+                        AppSpacing.sm,
+                        AppSpacing.lg + 2,
+                        AppSpacing.xxxl,
+                      ),
+                      itemCount: index.items.length,
+                      itemBuilder: (_, i) {
+                        final item = index.items[i];
+                        if (item.kind != ReaderItemKind.paragraph) {
+                          return _ItemView(
+                            item: item,
+                            section: index.book.sections[item.section],
+                            pal: pal,
+                            settings: settings,
+                            onLesson: _openLesson,
+                          );
+                        }
+                        return ValueListenableBuilder<(int, int, int)?>(
+                          valueListenable: _flash,
+                          builder: (_, flash, __) => _ItemView(
+                            item: item,
+                            section: index.book.sections[item.section],
+                            pal: pal,
+                            settings: settings,
+                            onLesson: _openLesson,
+                            textKey:
+                                _paragraphKeys.putIfAbsent(i, GlobalKey.new),
+                            marks: marks[(item.section, item.paragraph)] ??
+                                const [],
+                            flash: flash != null && flash.$1 == i
+                                ? (flash.$2, flash.$3)
+                                : null,
+                            onPress: (global) => _lastPress = (i, global),
+                            onTap: (global) => _onParagraphTap(i, global),
+                            onSelection: (notifier) {
+                              if (notifier == null) {
+                                _selections.remove(i);
+                              } else {
+                                _selections[i] = notifier;
+                              }
+                            },
+                          ),
                         );
-                      }
-                      return ValueListenableBuilder<(int, int, int)?>(
-                        valueListenable: _flash,
-                        builder: (_, flash, __) => _ItemView(
-                          item: item,
-                          section: index.book.sections[item.section],
-                          pal: pal,
-                          settings: settings,
-                          onLesson: _openLesson,
-                          textKey: _paragraphKeys.putIfAbsent(i, GlobalKey.new),
-                          marks:
-                              marks[(item.section, item.paragraph)] ?? const [],
-                          flash: flash != null && flash.$1 == i
-                              ? (flash.$2, flash.$3)
-                              : null,
-                          onPress: (global) => _lastPress = (i, global),
-                          onTap: (global) => _onParagraphTap(i, global),
-                          onSelection: (notifier) {
-                            if (notifier == null) {
-                              _selections.remove(i);
-                            } else {
-                              _selections[i] = notifier;
-                            }
-                          },
-                        ),
-                      );
-                    },
+                      },
+                    ),
                   ),
                 ),
               ),
