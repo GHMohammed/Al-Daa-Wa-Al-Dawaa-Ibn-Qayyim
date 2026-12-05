@@ -8,6 +8,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/notebook_sheet.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
@@ -129,14 +130,26 @@ class BookmarksScreen extends ConsumerWidget {
                       subtitle:
                           'العلامات والملاحظات التي حفظتها أثناء الاستماع والقراءة',
                       trailing: hasAny
-                          ? IconButton(
-                              icon: const Icon(Icons.search_rounded),
-                              color: colors.textMuted,
-                              tooltip: 'ابحث في علاماتك وملاحظاتك',
-                              onPressed: () => showSearch<void>(
-                                context: context,
-                                delegate: MarksSearchDelegate(),
-                              ),
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.auto_stories_outlined),
+                                  color: colors.textMuted,
+                                  tooltip: 'دفتر فوائدي',
+                                  onPressed: () =>
+                                      showNotebookSheet(context, ref),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.search_rounded),
+                                  color: colors.textMuted,
+                                  tooltip: 'ابحث في علاماتك وملاحظاتك',
+                                  onPressed: () => showSearch<void>(
+                                    context: context,
+                                    delegate: MarksSearchDelegate(),
+                                  ),
+                                ),
+                              ],
                             )
                           : null,
                     ),
