@@ -1,5 +1,6 @@
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// عنصر موحّد لعرض العلامات والملاحظات معاً في القوائم
@@ -56,6 +57,10 @@ class AnnotationsNotifier extends StateNotifier<AnnotationsState> {
   AnnotationsNotifier() : super(const AnnotationsState()) {
     _load();
   }
+
+  /// بلا تحميل من قاعدة البيانات — للاختبارات
+  @visibleForTesting
+  AnnotationsNotifier.empty() : super(const AnnotationsState());
 
   final _db = DatabaseHelper.instance;
 

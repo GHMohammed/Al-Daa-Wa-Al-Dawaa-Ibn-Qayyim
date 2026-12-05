@@ -9,9 +9,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// يفتح القارئ عند موضع
-void openReader(BuildContext context, BookPosition pos) =>
-    context.push('/book/read?s=${pos.section}&p=${pos.paragraph}');
+/// يفتح القارئ عند موضع (وعند كلمته إن كان فيه حرف).
+/// [resume]: عودة إلى حيث توقف، فتُظهر له الكلمة. [length]: طول علامة.
+void openReader(
+  BuildContext context,
+  BookPosition pos, {
+  bool resume = false,
+  int length = 0,
+}) =>
+    context.push(
+      '/book/read?s=${pos.section}&p=${pos.paragraph}'
+      '${pos.offset > 0 ? '&o=${pos.offset}' : ''}'
+      '${resume ? '&r=1' : ''}'
+      '${length > 0 ? '&l=$length' : ''}',
+    );
 
 /// تبويب «الكتاب»: أكمل القراءة + الفهرس
 class BookScreen extends ConsumerWidget {
@@ -202,7 +213,7 @@ class _ContinueReadingCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.xl),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => openReader(context, pos),
+          onTap: () => openReader(context, pos, resume: !fresh),
           child: Stack(
             children: [
               Positioned.fill(
@@ -219,7 +230,7 @@ class _ContinueReadingCard extends StatelessWidget {
                     Text(
                       fresh
                           ? 'ابدأ القراءة'
-                          : 'أكمل القراءة، ص ${section.page}',
+                          : 'أكمل القراءة، ص ${section.pageAt(pos.paragraph)}',
                       style: text.labelMedium
                           ?.copyWith(color: colors.onHeaderMuted),
                     ),
@@ -377,7 +388,7 @@ class BookSearchDelegate extends SearchDelegate<void> {
             style: text.bodyMedium,
           ),
           subtitle: Text(
-            '${section.title}، ص ${section.page}',
+            '${section.title}، ص ${section.pageAt(hit.position.paragraph)}',
             style: text.labelSmall?.copyWith(color: colors.textMuted),
           ),
           onTap: () {

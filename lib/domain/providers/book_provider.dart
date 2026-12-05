@@ -9,6 +9,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const bookAssetPath = 'assets/data/book.json';
 
+/// تحويل مواضع القراءة من نص الطبعة السابقة (الإصدار 1) إلى الحالي
+const bookLegacyMapAssetPath = 'assets/data/book_legacy_map.json';
+
+/// إصدار نص الكتاب في assets/data/book.json (textVersion)
+const currentBookTextVersion = 2;
+
+const readingPositionKey = 'reading_position';
+
+/// إصدار النص الذي حُفظ عليه موضع القراءة؛ غيابه يعني الإصدار 1
+const readingTextVersionKey = 'reading_text_version';
+
+/// يحوّل موضعاً محفوظاً على النص السابق إلى موضعه في النص الحالي
+BookPosition migrateLegacyPosition(
+  Map<String, dynamic> legacyMap,
+  BookPosition old,
+) {
+  final sections = legacyMap['sections'] as List;
+  if (sections.isEmpty) return const BookPosition(0, 0);
+  final row = sections[old.section.clamp(0, sections.length - 1)] as List;
+  if (row.isEmpty) return const BookPosition(0, 0);
+  final pair = row[old.paragraph.clamp(0, row.length - 1)] as List;
+  return BookPosition(pair[0] as int, pair[1] as int);
+}
+
 BookModel _parse(String raw) =>
     BookModel.fromJson(jsonDecode(raw) as Map<String, dynamic>);
 
@@ -67,7 +91,8 @@ class ReaderIndex {
         }
         _positionIndex[BookPosition(s, p)] = items.length;
         items.add(
-          faslPattern.hasMatch(text)
+          // «فصل» وحده في سطر — مشكولاً («فَصْلٌ») أو بلا تشكيل
+          faslPattern.hasMatch(normalizeArabic(text).trim())
               ? ReaderItem.fasl(s, p)
               : ReaderItem.paragraph(s, p, text),
         );
@@ -90,7 +115,7 @@ class ReaderIndex {
   final _positionIndex = <BookPosition, int>{};
 
   int indexOf(BookPosition pos) =>
-      _positionIndex[pos] ??
+      _positionIndex[pos.atParagraph] ??
       (pos.section < sectionStart.length ? sectionStart[pos.section] : 0);
 
   BookPosition positionAt(int index) {
@@ -106,6 +131,9 @@ class ReaderIndex {
     var inSection = 0;
     for (var p = 0; p < pos.paragraph && p < paras.length; p++) {
       inSection += paras[p].length;
+    }
+    if (pos.paragraph < paras.length) {
+      inSection += pos.offset.clamp(0, paras[pos.paragraph].length);
     }
     return ((before + inSection) / totalChars).clamp(0.0, 1.0);
   }
@@ -160,20 +188,50 @@ class ReadingPositionNotifier extends StateNotifier<BookPosition?> {
     _load();
   }
 
-  static const _key = 'reading_position';
+  static const _key = readingPositionKey;
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList(_key);
-    if (saved == null || saved.length != 2 || !mounted) return;
-    state ??= BookPosition(int.parse(saved[0]), int.parse(saved[1]));
+    // [قسم، فقرة] قديماً، و[قسم، فقرة، حرف] منذ حفظ الموضع بالكلمة
+    if (saved == null || saved.length < 2 || !mounted) return;
+    var pos = BookPosition(
+      int.parse(saved[0]),
+      int.parse(saved[1]),
+      saved.length > 2 ? int.tryParse(saved[2]) ?? 0 : 0,
+    );
+    final version = prefs.getInt(readingTextVersionKey) ?? 1;
+    if (version < currentBookTextVersion) {
+      // موضع من نص الطبعة السابقة: نحوّله إلى ما يقابله في النص الحالي
+      try {
+        final raw = await rootBundle.loadString(bookLegacyMapAssetPath);
+        pos = migrateLegacyPosition(
+          jsonDecode(raw) as Map<String, dynamic>,
+          pos,
+        );
+      } catch (_) {
+        pos = const BookPosition(0, 0);
+      }
+      await _persist(prefs, pos);
+    }
+    if (!mounted) return;
+    state ??= pos;
   }
 
   Future<void> save(BookPosition pos) async {
-    if (pos == state) return;
+    // القارئ يحفظ بعد إغلاقه بإطار؛ قد يكون المزوّد قد أُغلق قبله
+    if (!mounted || pos == state) return;
     state = pos;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_key, ['${pos.section}', '${pos.paragraph}']);
+    await _persist(await SharedPreferences.getInstance(), pos);
+  }
+
+  static Future<void> _persist(
+      SharedPreferences prefs, BookPosition pos) async {
+    await prefs.setStringList(
+      _key,
+      ['${pos.section}', '${pos.paragraph}', '${pos.offset}'],
+    );
+    await prefs.setInt(readingTextVersionKey, currentBookTextVersion);
   }
 }
 
@@ -198,32 +256,82 @@ enum ReaderSpacing {
   final double height;
 }
 
+/// خط نص الكتاب. [scale] يقارب الأحجام الظاهرة بين الخطوط عند الحجم نفسه.
+/// لإضافة خط: سجّله في pubspec.yaml ثم أضف قيمة هنا
+enum ReaderFont {
+  thmanyah('ثمانية', 'Thmanyah Sans', 1.0),
+  amiri('Amiri', 'Amiri', 1.08),
+  notoNaskh('Noto Naskh', 'Noto Naskh Arabic', 1.0),
+  scheherazade('Scheherazade', 'Scheherazade New', 1.2);
+
+  const ReaderFont(this.label, this.family, this.scale);
+  final String label;
+  final String family;
+  final double scale;
+}
+
+/// نمط تلوين النص: الآيات والأحاديث وعبارات القول والإحالات.
+/// الألوان نفسها في القارئ (_ReaderPalette)، مضبوطة لكل لون صفحة
+enum ReaderColors {
+  original('الأصلي'),
+  classic('كلاسيكي'),
+  quranHadith('الآيات والأحاديث'),
+  none('بلا تلوين');
+
+  const ReaderColors(this.label);
+  final String label;
+}
+
 @immutable
 class ReaderSettings {
   const ReaderSettings({
     this.fontSize = 19,
     this.spacing = ReaderSpacing.normal,
-    this.theme,
+    this.theme = ReaderTheme.dark,
+    this.tashkeel = true,
+    this.font = ReaderFont.scheherazade,
+    this.colors = ReaderColors.classic,
   });
 
   static const double minFont = 15;
   static const double maxFont = 30;
 
+  /// حجم الخط بعد التكبير بإصبعين: [start] حجمه عند بدء القرص، و[scale]
+  /// نسبة المسافة بين الإصبعين الآن إلى أولها. بخطوات نصف نقطة، ضمن الحدّين
+  static double pinched(double start, double scale) =>
+      ((start * scale * 2).round() / 2).clamp(minFont, maxFont);
+
   final double fontSize;
   final ReaderSpacing spacing;
 
-  /// null = يتبع وضع التطبيق (فاتح/داكن)
-  final ReaderTheme? theme;
+  /// لون الصفحة — الداكن افتراضياً
+  final ReaderTheme theme;
+
+  /// إظهار التشكيل (الحركات) — الآيات تبقى مشكولة دائماً
+  final bool tashkeel;
+
+  final ReaderFont font;
+
+  final ReaderColors colors;
+
+  /// حجم نص الكتاب الفعلي بعد معامل الخط
+  double get textSize => fontSize * font.scale;
 
   ReaderSettings copyWith({
     double? fontSize,
     ReaderSpacing? spacing,
     ReaderTheme? theme,
+    bool? tashkeel,
+    ReaderFont? font,
+    ReaderColors? colors,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
         spacing: spacing ?? this.spacing,
         theme: theme ?? this.theme,
+        tashkeel: tashkeel ?? this.tashkeel,
+        font: font ?? this.font,
+        colors: colors ?? this.colors,
       );
 }
 
@@ -240,6 +348,9 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
   static const _font = 'reader_font_size';
   static const _spacing = 'reader_spacing';
   static const _theme = 'reader_theme';
+  static const _tashkeel = 'reader_tashkeel';
+  static const _fontKey = 'reader_font';
+  static const _colors = 'reader_colors';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -251,8 +362,36 @@ class ReaderSettingsNotifier extends StateNotifier<ReaderSettings> {
       spacing:
           ReaderSpacing.values.where((s) => s.name == spacing).firstOrNull ??
               state.spacing,
-      theme: ReaderTheme.values.where((t) => t.name == theme).firstOrNull,
+      theme: ReaderTheme.values.where((t) => t.name == theme).firstOrNull ??
+          state.theme,
+      tashkeel: prefs.getBool(_tashkeel) ?? state.tashkeel,
+      font: ReaderFont.values
+              .where((f) => f.name == prefs.getString(_fontKey))
+              .firstOrNull ??
+          state.font,
+      colors: ReaderColors.values
+              .where((c) => c.name == prefs.getString(_colors))
+              .firstOrNull ??
+          state.colors,
     );
+  }
+
+  Future<void> setColors(ReaderColors colors) async {
+    state = state.copyWith(colors: colors);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_colors, colors.name);
+  }
+
+  Future<void> setFont(ReaderFont font) async {
+    state = state.copyWith(font: font);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_fontKey, font.name);
+  }
+
+  Future<void> setTashkeel(bool show) async {
+    state = state.copyWith(tashkeel: show);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_tashkeel, show);
   }
 
   Future<void> setFontSize(double size) async {

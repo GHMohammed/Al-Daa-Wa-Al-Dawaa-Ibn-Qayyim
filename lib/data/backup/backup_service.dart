@@ -7,6 +7,7 @@ import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -29,13 +30,18 @@ abstract final class BackupService {
     'autoplay_next',
     'playback_speed',
     'reading_position',
+    'reading_text_version',
     'reader_font_size',
     'reader_spacing',
     'reader_theme',
+    'reader_tashkeel',
+    'reader_font',
+    'reader_colors',
   ];
 
   /// موضع القراءة يُستعاد فقط إن لم يكن للمستخدم موضع؛ والبقية لا تُستعاد
   static const _readingPositionKey = 'reading_position';
+  static const _readingTextVersionKey = 'reading_text_version';
 
   static const lastExportKey = 'last_backup_export';
 
@@ -68,12 +74,35 @@ abstract final class BackupService {
       portableNotes.add(_withAudio(note, name));
     }
 
+    // وكذلك الملاحظات الصوتية على علامات الكتاب
+    final portableMarks = <ReadingMark>[];
+    for (final mark in await db.getAllReadingMarks()) {
+      final names = <String>[];
+      for (final path in mark.voiceNotes) {
+        final name = p.basename(path);
+        final file = File(path);
+        if (await file.exists()) {
+          archive.addFile(
+            ArchiveFile.bytes(
+              '$kVoiceNotesDir$name',
+              await file.readAsBytes(),
+            ),
+          );
+          // لا تُعدّ مع ملاحظات الدروس الصوتية: الملخص يقول «ملاحظات (منها
+          // صوتية)»، وتسجيلات العلامات جزء من «علامات في الكتاب»
+        }
+        names.add(name);
+      }
+      portableMarks.add(mark.copyWith(voiceNotes: names));
+    }
+
     final prefs = await SharedPreferences.getInstance();
     final data = BackupData(
       progress: progress,
       listeningLog: await db.getListeningLog(),
       bookmarks: await db.getAllBookmarks(),
       notes: portableNotes,
+      readingMarks: portableMarks,
       prefs: {
         for (final key in _prefKeys)
           if (prefs.get(key) case final Object value) key: value,
@@ -93,6 +122,7 @@ abstract final class BackupService {
       bookmarks: data.bookmarks.length,
       notes: notes.length,
       voiceNotes: voiceCount,
+      readingMarks: data.readingMarks.length,
     );
 
     archive
@@ -150,8 +180,11 @@ abstract final class BackupService {
     final paths = <String, String>{};
 
     try {
-      for (final note in preview.data.notes) {
-        final name = note.audioPath;
+      final names = [
+        for (final note in preview.data.notes) note.audioPath,
+        for (final mark in preview.data.readingMarks) ...mark.voiceNotes,
+      ];
+      for (final name in names) {
         if (name == null || paths.containsKey(name)) continue;
         final entry = preview._archive.findFile('$kVoiceNotesDir$name');
         paths[name] = entry == null
@@ -172,6 +205,11 @@ abstract final class BackupService {
           _readingPositionKey,
           position.map((e) => '$e').toList(),
         );
+        // نسخة من إصدار سابق لا تحمل إصدار النص: موضعها على النص الأول،
+        // فيُحوَّل عند قراءته (ReadingPositionNotifier)
+        final version = preview.data.prefs[_readingTextVersionKey];
+        await prefs.setInt(
+            _readingTextVersionKey, version is int ? version : 1);
       }
       return result;
     } catch (_) {

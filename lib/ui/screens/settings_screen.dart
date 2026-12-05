@@ -1,7 +1,10 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/data/backup/backup_files.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_service.dart';
+import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
@@ -9,12 +12,14 @@ import 'package:al_daa_wal_dawaa/domain/providers/listening_stats.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
-import 'package:file_picker/file_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -62,6 +67,11 @@ class SettingsScreen extends StatelessWidget {
                     _SectionLabel(label: 'النسخ الاحتياطي'),
                     SizedBox(height: 8),
                     _BackupCard(),
+                    SizedBox(height: 24),
+                    // ── المحذوفات ─────────────────────────────────────
+                    _SectionLabel(label: 'المحذوفات'),
+                    SizedBox(height: 8),
+                    _TrashCard(),
                     SizedBox(height: 24),
                     // ── عن التطبيق ────────────────────────────────────
                     _SectionLabel(label: 'عن التطبيق'),
@@ -226,6 +236,71 @@ class _BookCard extends StatelessWidget {
 class _PreferencesCard extends ConsumerWidget {
   const _PreferencesCard();
 
+  /// التفعيل يطلب إذن الإشعارات أولاً؛ بدونه يبقى التذكير معطّلاً
+  Future<void> _setReminder(
+      BuildContext context, WidgetRef ref, bool on) async {
+    final notifier = ref.read(appSettingsProvider.notifier);
+    if (!on) return notifier.setReminder(false);
+    final allowed = await ReminderService.instance.requestPermission();
+    if (allowed) {
+      await notifier.setReminder(true);
+      if (!await ReminderService.instance.canBeExact() && context.mounted) {
+        await _askExact(context);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'لا يصل التذكير بدون إذن الإشعارات. اسمح به من إعدادات الهاتف.',
+        ),
+      ),
+    );
+  }
+
+  /// بلا إذن المنبّهات قد يتأخر التذكير حتى ساعة
+  Future<void> _askExact(BuildContext context) async {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ليصل التذكير في وقته'),
+        content: const Text(
+          'اسمح للتطبيق بـ«المنبّهات والتذكيرات» في الصفحة التالية. '
+          'بدون ذلك قد يتأخر التذكير حتى ساعة.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('لاحقاً'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('السماح'),
+          ),
+        ],
+      ),
+    );
+    if (open ?? false) await ReminderService.instance.requestExact();
+  }
+
+  Future<void> _pickReminderTime(BuildContext context, WidgetRef ref) async {
+    final minutes = ref.read(appSettingsProvider).reminderMinutes;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
+      helpText: 'وقت التذكير',
+      cancelText: 'إلغاء',
+      confirmText: 'حفظ',
+      hourLabelText: 'الساعة',
+      minuteLabelText: 'الدقيقة',
+    );
+    if (picked == null) return;
+    await ref
+        .read(appSettingsProvider.notifier)
+        .setReminderMinutes(picked.hour * 60 + picked.minute);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
@@ -259,6 +334,34 @@ class _PreferencesCard extends ConsumerWidget {
               Switch(
                 value: settings.autoplayNext,
                 onChanged: notifier.setAutoplayNext,
+              ),
+            ],
+          ),
+          Divider(height: 24, color: Theme.of(context).dividerColor),
+          Row(
+            children: [
+              const _IconBox(icon: Icons.notifications_none_rounded, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('تذكير يومي', style: TextStyle(fontSize: 14)),
+                    Text(
+                      'إن لم تستمع في يومك',
+                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    ),
+                  ],
+                ),
+              ),
+              if (settings.reminder)
+                TextButton(
+                  onPressed: () => _pickReminderTime(context, ref),
+                  child: Text(reminderTimeLabel(settings.reminderMinutes)),
+                ),
+              Switch(
+                value: settings.reminder,
+                onChanged: (on) => _setReminder(context, ref, on),
               ),
             ],
           ),
@@ -648,17 +751,49 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
   }
 
   Future<void> _export() async {
+    final save = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.save_alt_rounded),
+              title: const Text('حفظ في الهاتف'),
+              subtitle: const Text('في مجلد التنزيلات، تستعيدها منه متى احتجت'),
+              onTap: () => Navigator.pop(ctx, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.ios_share_rounded),
+              title: const Text('مشاركة'),
+              subtitle: const Text('إلى الرسائل المحفوظة في تيليجرام أو غيرها'),
+              onTap: () => Navigator.pop(ctx, false),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (save == null || !mounted) return;
     setState(() => _busy = true);
     try {
       final file = await BackupService.export();
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/zip')],
-          text: 'نسخة احتياطية — شرح كتاب الداء والدواء',
-        ),
-      );
-      // أندرويد لا يخبر دائماً بما اختاره المستخدم؛ نعدّها نسخة ما لم يُلغِ
-      if (result.status != ShareResultStatus.dismissed) {
+      final bool done;
+      if (save) {
+        done = await BackupFiles.save(file);
+        if (done) _snack('حُفظت النسخة في الهاتف');
+      } else {
+        final result = await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path, mimeType: 'application/zip')],
+            text: 'نسخة احتياطية — شرح كتاب الداء والدواء',
+          ),
+        );
+        // أندرويد لا يخبر دائماً بما اختاره المستخدم؛ نعدّها نسخة ما لم يُلغِ
+        done = result.status != ShareResultStatus.dismissed;
+      }
+      if (done) {
         await ref.read(sharedPrefsProvider).setString(
               BackupService.lastExportKey,
               DateTime.now().toIso8601String(),
@@ -672,11 +807,17 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
   }
 
   Future<void> _import() async {
-    final picked = await FilePicker.pickFile(type: FileType.any);
-    if (picked == null || !mounted) return;
+    final Uint8List? bytes;
+    try {
+      bytes = await BackupFiles.pick();
+    } catch (_) {
+      _snack('تعذّرت قراءة الملف');
+      return;
+    }
+    if (bytes == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      final preview = BackupService.read(await picked.readAsBytes());
+      final preview = BackupService.read(bytes);
       if (!mounted) return;
       final confirmed = await _confirm(preview.manifest);
       if (confirmed != true) return;
@@ -687,6 +828,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
         ..invalidate(progressMapProvider)
         ..invalidate(listeningLogProvider)
         ..invalidate(annotationsProvider)
+        ..invalidate(readingMarksProvider)
         ..invalidate(readingPositionProvider)
         ..invalidate(lessonsProvider);
       _snack(_resultMessage(result));
@@ -716,6 +858,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
       ),
       _count(m.bookmarks, _bookmarkForms),
       '${_count(m.notes, _noteForms)}$voice',
+      if (m.readingMarks > 0) _count(m.readingMarks, _readingMarkForms),
     ];
     return showDialog<bool>(
       context: context,
@@ -753,6 +896,8 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
             ])}',
       if (r.bookmarksAdded > 0) _count(r.bookmarksAdded, _bookmarkForms),
       if (r.notesAdded > 0) _count(r.notesAdded, _noteForms),
+      if (r.readingMarksAdded > 0)
+        _count(r.readingMarksAdded, _readingMarkForms),
       if (r.daysUpdated > 0)
         'سجل ${_count(r.daysUpdated, const [
               '',
@@ -764,6 +909,14 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
     ];
     return 'تمت الاستعادة: ${parts.join('، ')}';
   }
+
+  static const _readingMarkForms = [
+    'لا علامات في الكتاب',
+    'علامة واحدة في الكتاب',
+    'علامتان في الكتاب',
+    'علامات في الكتاب',
+    'علامة في الكتاب',
+  ];
 
   static const _bookmarkForms = [
     'لا علامات',
@@ -1002,6 +1155,59 @@ class _AboutCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// وقت التذكير للعرض، مثل «8:00 م»
+String reminderTimeLabel(int minutes) {
+  final h = minutes ~/ 60;
+  final m = (minutes % 60).toString().padLeft(2, '0');
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$h12:$m ${h < 12 ? 'ص' : 'م'}';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// سلة المحذوفات
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _TrashCard extends ConsumerWidget {
+  const _TrashCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(trashProvider).length;
+    final muted =
+        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    return _SettingsCard(
+      child: InkWell(
+        onTap: () => context.push('/trash'),
+        child: Row(
+          children: [
+            const _IconBox(icon: Icons.delete_outline_rounded, size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('سلة المحذوفات', style: TextStyle(fontSize: 14)),
+                  Text(
+                    switch (count) {
+                      0 => 'فارغة',
+                      1 => 'عنصر واحد',
+                      2 => 'عنصران',
+                      <= 10 => '$count عناصر',
+                      _ => '$count عنصراً',
+                    },
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_left_rounded, color: muted),
+          ],
+        ),
       ),
     );
   }

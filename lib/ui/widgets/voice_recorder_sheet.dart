@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
+import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,43 @@ Future<void> showVoiceRecorder(
   WidgetRef ref, {
   required int lessonId,
   required Duration position,
+}) {
+  final notes = ref.read(annotationsProvider.notifier);
+  final at = AppConstants.formatDuration(position);
+  return _record(
+    context,
+    ref,
+    title: 'ملاحظة صوتية عند $at',
+    newPath: () => VoiceNoteStorage.newPath(lessonId),
+    onSave: (path) => notes.addVoiceNote(lessonId, position, path),
+    savedMessage: 'حُفظت الملاحظة الصوتية عند $at',
+  );
+}
+
+/// يسجّل ملاحظة صوتية على علامة في الكتاب، تُضاف بعد ما سبقها
+Future<void> showBookVoiceRecorder(
+  BuildContext context,
+  WidgetRef ref,
+  ReadingMark mark,
+) {
+  final marks = ref.read(readingMarksProvider.notifier);
+  return _record(
+    context,
+    ref,
+    title: 'ملاحظة صوتية على «${mark.word}»',
+    newPath: () => VoiceNoteStorage.newBookPath(mark.id ?? 0),
+    onSave: (path) => marks.addVoiceNote(mark.id!, path),
+    savedMessage: 'حُفظت الملاحظة الصوتية على «${mark.word}»',
+  );
+}
+
+Future<void> _record(
+  BuildContext context,
+  WidgetRef ref, {
+  required String title,
+  required Future<String> Function() newPath,
+  required Future<void> Function(String path) onSave,
+  required String savedMessage,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   // يُقرأ قبل فتح اللوحة: قد يُعاد بناء الأداة التي استدعتنا فيبطل ref
@@ -30,19 +69,14 @@ Future<void> showVoiceRecorder(
     isDismissible: false,
     enableDrag: false,
     showDragHandle: true,
-    builder: (_) => _RecorderSheet(lessonId: lessonId, position: position),
+    builder: (_) =>
+        _RecorderSheet(title: title, newPath: newPath, onSave: onSave),
   );
 
   if (saved == true) {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'حُفظت الملاحظة الصوتية عند ${AppConstants.formatDuration(position)}',
-          ),
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(savedMessage)));
   }
   if (wasPlaying) await player.resume();
 }
@@ -50,10 +84,15 @@ Future<void> showVoiceRecorder(
 enum _Stage { ready, recording, recorded, denied }
 
 class _RecorderSheet extends ConsumerStatefulWidget {
-  const _RecorderSheet({required this.lessonId, required this.position});
+  const _RecorderSheet({
+    required this.title,
+    required this.newPath,
+    required this.onSave,
+  });
 
-  final int lessonId;
-  final Duration position;
+  final String title;
+  final Future<String> Function() newPath;
+  final Future<void> Function(String path) onSave;
 
   @override
   ConsumerState<_RecorderSheet> createState() => _RecorderSheetState();
@@ -79,7 +118,7 @@ class _RecorderSheetState extends ConsumerState<_RecorderSheet> {
       setState(() => _stage = _Stage.denied);
       return;
     }
-    final path = await VoiceNoteStorage.newPath(widget.lessonId);
+    final path = await widget.newPath();
     await _recorder.start(
       // جودة الكلام تكفيها 32 كيلوبت (ربع الافتراضي)، فتبقى الملاحظات صغيرة
       // ضمن حد النسخ الاحتياطي التلقائي (25 ميغا للتطبيق كله)
@@ -138,9 +177,7 @@ class _RecorderSheetState extends ConsumerState<_RecorderSheet> {
     final path = _path;
     if (path == null) return;
     await ref.read(voiceNotePlayerProvider.notifier).stop();
-    await ref
-        .read(annotationsProvider.notifier)
-        .addVoiceNote(widget.lessonId, widget.position, path);
+    await widget.onSave(path);
     _saved = true;
     if (mounted) Navigator.pop(context, true);
   }
@@ -169,7 +206,6 @@ class _RecorderSheetState extends ConsumerState<_RecorderSheet> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
-    final at = AppConstants.formatDuration(widget.position);
 
     return PopScope(
       canPop: false,
@@ -186,7 +222,11 @@ class _RecorderSheetState extends ConsumerState<_RecorderSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('ملاحظة صوتية عند $at', style: text.titleMedium),
+            Text(
+              widget.title,
+              textAlign: TextAlign.center,
+              style: text.titleMedium,
+            ),
             const SizedBox(height: AppSpacing.lg),
             switch (_stage) {
               _Stage.ready => _ReadyView(onStart: _start),

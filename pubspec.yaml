@@ -3,7 +3,7 @@ description: تطبيق الداء والدواء - الشيخ عبدالرزا�
 
 publish_to: 'none'
 
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -40,6 +40,13 @@ dependencies:
   share_plus: ^13.3.1
   file_picker: ^13.3.2
   archive: ^4.6.0
+  # التذكير اليومي
+  # مثبّت: 23 فأحدث يتطلب Android SDK 37 وAGP 9.1
+  flutter_local_notifications: 22.0.0
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
+  wakelock_plus: ^1.8.2
+  pdf: ^3.13.1
 
 dev_dependencies:
   flutter_test:
@@ -64,6 +71,7 @@ flutter:
   assets:
     - assets/data/lessons.json
     - assets/data/book.json
+    - assets/data/book_legacy_map.json
     - assets/data/version.json
     - assets/images/app_icon.png
     - assets/images/app_icon_padded.png
@@ -82,3 +90,14 @@ flutter:
           weight: 700
         - asset: assets/fonts/thmanyah-sans-Black.otf
           weight: 900
+
+    # خطوط القراءة البديلة — رخصة SIL OFL 1.1 (assets/reader_fonts/*-OFL.txt)
+    - family: Amiri
+      fonts:
+        - asset: assets/reader_fonts/Amiri-Regular.ttf
+    - family: Noto Naskh Arabic
+      fonts:
+        - asset: assets/reader_fonts/NotoNaskhArabic.ttf
+    - family: Scheherazade New
+      fonts:
+        - asset: assets/reader_fonts/ScheherazadeNew-Regular.ttf

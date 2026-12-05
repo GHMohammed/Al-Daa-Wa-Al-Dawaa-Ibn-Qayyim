@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/main_shell.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/reader_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/player_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/trash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -31,13 +32,17 @@ class AppRouter {
             initial: BookPosition(
               int.tryParse(q['s'] ?? '') ?? 0,
               int.tryParse(q['p'] ?? '') ?? 0,
+              int.tryParse(q['o'] ?? '') ?? 0,
             ),
+            resume: q['r'] == '1',
+            highlight: int.tryParse(q['l'] ?? '') ?? 0,
           );
         },
       ),
       GoRoute(path: '/bookmarks', redirect: (_, __) => '/?tab=2'),
       GoRoute(path: '/progress', redirect: (_, __) => '/?tab=3'),
       GoRoute(path: '/settings', redirect: (_, __) => '/?tab=4'),
+      GoRoute(path: '/trash', builder: (_, __) => const TrashScreen()),
       GoRoute(
         path: '/player/:lessonId',
         builder: (context, state) {

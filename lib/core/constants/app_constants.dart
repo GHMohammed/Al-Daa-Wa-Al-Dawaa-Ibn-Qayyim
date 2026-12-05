@@ -8,7 +8,7 @@ class AppConstants {
   static const String sheikhName = 'عبد الرزاق بن عبد المحسن البدر';
 
   /// إصدار التطبيق الحالي — يجب أن يتطابق مع version في pubspec.yaml
-  static const String appVersion = '1.1.0';
+  static const String appVersion = '1.2.0';
 
   /// رابط ملف version.json على الإنترنت (Google Drive أو GitHub Raw أو غيره)
   /// ضع الرابط المباشر بعد رفع الملف
@@ -25,16 +25,18 @@ class AppConstants {
   static const String dbName = 'al_daa_wal_dawaa.db';
 
   /// v1: progress, downloads — v2: bookmarks, notes — v3: listening_log
-  static const int dbVersion = 3;
+  static const int dbVersion = 6;
 
   static const String tableProgress = 'progress';
   static const String tableDownloads = 'downloads';
   static const String tableBookmarks = 'bookmarks';
   static const String tableNotes = 'notes';
   static const String tableListeningLog = 'listening_log';
+  static const String tableReadingMarks = 'reading_marks';
+  static const String tableTrash = 'trash';
 
   static const String androidNotificationChannelId =
-      'com.example.al_daa_wal_dawaa.audio';
+      'dev.mohammednour.aldaawaldawaa.audio';
   static const String androidNotificationChannelName = 'الداء والدواء';
 
   /// تقدير حجم الملف بالميغابايت (معدل ~96 كيلوبت/ثانية لملفات MP3 شرح)

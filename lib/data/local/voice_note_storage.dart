@@ -24,6 +24,13 @@ class VoiceNoteStorage {
     return p.join(dir.path, 'lesson_${lessonId}_$stamp.m4a');
   }
 
+  /// مسار ملف جديد لملاحظة صوتية على علامة في الكتاب
+  static Future<String> newBookPath(int markId) async {
+    final dir = await _dir();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    return p.join(dir.path, 'book_mark_${markId}_$stamp.m4a');
+  }
+
   static Future<void> delete(String? path) async {
     if (path == null) return;
     final file = File(path);

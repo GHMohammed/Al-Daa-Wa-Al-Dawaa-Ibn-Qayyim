@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#0a3d2e</color>
+    <!-- خلفية التطبيق الداكنة (AppPalette.night): شاشة البدء بلونها -->
+    <color name="app_night">#0D1310</color>
 </resources>

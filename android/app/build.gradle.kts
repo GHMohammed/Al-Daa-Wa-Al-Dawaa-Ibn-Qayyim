@@ -7,17 +7,21 @@ plugins {
 }
 
 android {
-    namespace = "com.example.al_daa_wal_dawaa"
+    namespace = "dev.mohammednour.aldaawaldawaa"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // تطلبه flutter_local_notifications لجدولة التذكير على الإصدارات القديمة
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
-        applicationId = "com.example.al_daa_wal_dawaa"
+        // معرّف التطبيق ثابت إلى الأبد: تغييره يجعل أندرويد يعدّه تطبيقاً آخر
+        // (كان com.example.al_daa_wal_dawaa حتى 1.1.0)
+        applicationId = "dev.mohammednour.aldaawaldawaa"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
@@ -59,4 +63,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
