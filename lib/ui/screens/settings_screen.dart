@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_service.dart';
+import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
@@ -227,6 +228,71 @@ class _BookCard extends StatelessWidget {
 class _PreferencesCard extends ConsumerWidget {
   const _PreferencesCard();
 
+  /// التفعيل يطلب إذن الإشعارات أولاً؛ بدونه يبقى التذكير معطّلاً
+  Future<void> _setReminder(
+      BuildContext context, WidgetRef ref, bool on) async {
+    final notifier = ref.read(appSettingsProvider.notifier);
+    if (!on) return notifier.setReminder(false);
+    final allowed = await ReminderService.instance.requestPermission();
+    if (allowed) {
+      await notifier.setReminder(true);
+      if (!await ReminderService.instance.canBeExact() && context.mounted) {
+        await _askExact(context);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'لا يصل التذكير بدون إذن الإشعارات. اسمح به من إعدادات الهاتف.',
+        ),
+      ),
+    );
+  }
+
+  /// بلا إذن المنبّهات قد يتأخر التذكير حتى ساعة
+  Future<void> _askExact(BuildContext context) async {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ليصل التذكير في وقته'),
+        content: const Text(
+          'اسمح للتطبيق بـ«المنبّهات والتذكيرات» في الصفحة التالية. '
+          'بدون ذلك قد يتأخر التذكير حتى ساعة.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('لاحقاً'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('السماح'),
+          ),
+        ],
+      ),
+    );
+    if (open ?? false) await ReminderService.instance.requestExact();
+  }
+
+  Future<void> _pickReminderTime(BuildContext context, WidgetRef ref) async {
+    final minutes = ref.read(appSettingsProvider).reminderMinutes;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
+      helpText: 'وقت التذكير',
+      cancelText: 'إلغاء',
+      confirmText: 'حفظ',
+      hourLabelText: 'الساعة',
+      minuteLabelText: 'الدقيقة',
+    );
+    if (picked == null) return;
+    await ref
+        .read(appSettingsProvider.notifier)
+        .setReminderMinutes(picked.hour * 60 + picked.minute);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
@@ -260,6 +326,34 @@ class _PreferencesCard extends ConsumerWidget {
               Switch(
                 value: settings.autoplayNext,
                 onChanged: notifier.setAutoplayNext,
+              ),
+            ],
+          ),
+          Divider(height: 24, color: Theme.of(context).dividerColor),
+          Row(
+            children: [
+              const _IconBox(icon: Icons.notifications_none_rounded, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('تذكير يومي', style: TextStyle(fontSize: 14)),
+                    Text(
+                      'إن لم تستمع في يومك',
+                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    ),
+                  ],
+                ),
+              ),
+              if (settings.reminder)
+                TextButton(
+                  onPressed: () => _pickReminderTime(context, ref),
+                  child: Text(reminderTimeLabel(settings.reminderMinutes)),
+                ),
+              Switch(
+                value: settings.reminder,
+                onChanged: (on) => _setReminder(context, ref, on),
               ),
             ],
           ),
@@ -1018,4 +1112,12 @@ class _AboutCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// وقت التذكير للعرض، مثل «8:00 م»
+String reminderTimeLabel(int minutes) {
+  final h = minutes ~/ 60;
+  final m = (minutes % 60).toString().padLeft(2, '0');
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$h12:$m ${h < 12 ? 'ص' : 'م'}';
 }

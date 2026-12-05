@@ -5,9 +5,13 @@ import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/remote/update_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/app_audio_handler.dart';
+import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/reminder_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:audio_service/audio_service.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,12 +61,56 @@ class AlDaaWalDawaaApp extends ConsumerStatefulWidget {
   ConsumerState<AlDaaWalDawaaApp> createState() => _AlDaaWalDawaaAppState();
 }
 
-class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp> {
+class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // بعد ثانيتين من بدء التطبيق نتحقق من وجود تحديث
     Future.delayed(const Duration(seconds: 2), _checkForUpdate);
+    unawaited(
+      ReminderService.instance.init(
+        _openFromNotification,
+        onSkew: (skew) => ref.read(wallClockSkewProvider.notifier).state = skew,
+      ),
+    );
+    // كل تغيّر في الإعدادات أو الاستماع يعيد جدولة التذكير
+    ref.listenManual<ReminderPlan?>(
+      reminderPlanProvider,
+      (_, plan) {
+        if (plan != null) unawaited(ReminderService.instance.apply(plan));
+      },
+      fireImmediately: true,
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // يوم جديد منذ آخر جدولة: تُحسب المواعيد من الآن
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(reminderPlanProvider);
+      // وقد يكون المستخدم سمح بالمنبّهات الدقيقة: تُعاد الجدولة بها
+      final plan = ref.read(reminderPlanProvider);
+      if (plan != null) unawaited(ReminderService.instance.apply(plan));
+    }
+  }
+
+  /// الضغط على التذكير يفتح الدرس (أو علاماتي بعد إتمام الشرح)
+  void _openFromNotification(String route) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.startsWith('/player/')) {
+        AppRouter.router.push(route);
+      } else {
+        AppRouter.router.go(route);
+      }
+    });
   }
 
   Future<void> _checkForUpdate() async {

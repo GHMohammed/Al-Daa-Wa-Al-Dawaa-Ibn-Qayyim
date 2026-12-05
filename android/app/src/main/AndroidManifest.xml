@@ -8,6 +8,12 @@
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <!-- الملاحظات الصوتية — يُطلب عند أول تسجيل فقط -->
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <!-- التذكير اليومي: الإشعار (يُطلب عند تفعيله)، وإعادة جدولته بعد إعادة التشغيل -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <!-- يصل التذكير في وقته بالضبط. يمنحه المستخدم من «المنبّهات والتذكيرات»؛
+       بدونه يُجدول تقريبياً. (USE_EXACT_ALARM يقصره Google Play على تطبيقات المنبّه) -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 
     <application
         android:label="الداء والدواء"
@@ -16,6 +22,16 @@
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules">
+        <!-- التذكير اليومي -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
         <!-- نشاط Flutter مع دعم audio_service -->
         <activity
             android:name="com.ryanheise.audioservice.AudioServiceActivity"
