@@ -40,6 +40,7 @@ class DatabaseHelper {
     await _createV2(db);
     await _createV3(db);
     await _createV4(db);
+    await _createV5(db);
   }
 
   /// ترقية تطبيق موجود: ننفّذ فقط ما ينقصه دون المساس ببيانات المستخدم
@@ -53,6 +54,17 @@ class DatabaseHelper {
     if (reaches(2)) await _createV2(db);
     if (reaches(3)) await _createV3(db);
     if (reaches(4)) await _createV4(db);
+    if (reaches(5)) await _createV5(db);
+  }
+
+  /// ملاحظة مكتوبة وصوتية على علامة الكتاب
+  static Future<void> _createV5(Database db) async {
+    await db.execute(
+      'ALTER TABLE ${AppConstants.tableReadingMarks} ADD COLUMN note TEXT',
+    );
+    await db.execute(
+      'ALTER TABLE ${AppConstants.tableReadingMarks} ADD COLUMN note_audio TEXT',
+    );
   }
 
   /// علامات القارئ على كلمات الكتاب
@@ -309,6 +321,20 @@ class DatabaseHelper {
     );
   }
 
+  Future<void> updateReadingMarkNote(
+    int id, {
+    required String? note,
+    required List<String> voiceNotes,
+  }) async {
+    final db = await database;
+    await db.update(
+      AppConstants.tableReadingMarks,
+      {'note': note, 'note_audio': encodeVoiceNotes(voiceNotes)},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> deleteReadingMark(int id) async {
     final db = await database;
     await db.delete(
@@ -435,15 +461,45 @@ class DatabaseHelper {
       }
 
       var readingMarksAdded = 0;
-      final markKeys = {
+      final localMarks = {
         for (final row in await txn.query(AppConstants.tableReadingMarks))
-          readingMarkKey(ReadingMark.fromJson(row)),
+          readingMarkKey(ReadingMark.fromJson(row)): ReadingMark.fromJson(row),
       };
-      for (final m in data.readingMarks) {
-        if (!markKeys.add(readingMarkKey(m))) continue;
-        await txn.insert(
+      for (final incoming in data.readingMarks) {
+        final m = incoming.copyWith(
+          voiceNotes: [for (final v in incoming.voiceNotes) voicePath(v)],
+        );
+        final key = readingMarkKey(m);
+        final local = localMarks[key];
+        if (local == null) {
+          localMarks[key] = m;
+          await txn.insert(
+            AppConstants.tableReadingMarks,
+            m.toJson()..remove('id'),
+          );
+          readingMarksAdded++;
+          continue;
+        }
+        // العلامة موجودة: تُكمَل ملاحظتها المكتوبة إن غابت، وتُضاف
+        // التسجيلات التي ليست عندها، ولا يُستبدل شيء
+        final note = local.note ?? m.note;
+        final voices = [
+          ...local.voiceNotes,
+          for (final v in m.voiceNotes)
+            if (!local.voiceNotes.contains(v)) v,
+        ];
+        if (note == local.note && voices.length == local.voiceNotes.length) {
+          continue;
+        }
+        await txn.update(
           AppConstants.tableReadingMarks,
-          m.toJson()..remove('id'),
+          {'note': note, 'note_audio': encodeVoiceNotes(voices)},
+          where: 'id = ?',
+          whereArgs: [local.id],
+        );
+        localMarks[key] = local.copyWith(
+          note: () => note,
+          voiceNotes: voices,
         );
         readingMarksAdded++;
       }

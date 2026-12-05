@@ -644,58 +644,60 @@ class _ReaderState extends ConsumerState<_Reader> {
   }
 
   Future<void> _showMark(ReadingMark mark) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showModalBottomSheet<ReadingMarkAction>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) {
         final text = Theme.of(ctx).textTheme;
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(mark.label ?? 'علامة', style: text.titleMedium),
-                    Text(
-                      '«${mark.word}» — ${readingMarkPlace(widget.index, mark)}',
-                      style: text.bodyMedium
-                          ?.copyWith(color: ctx.colors.textMuted),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.8,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.lg,
+                      0,
+                      AppSpacing.lg,
+                      AppSpacing.sm,
                     ),
-                  ],
-                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(mark.label ?? 'علامة', style: text.titleMedium),
+                        Text(
+                          '«${mark.word}» — ${readingMarkPlace(widget.index, mark)}',
+                          style: text.bodyMedium
+                              ?.copyWith(color: ctx.colors.textMuted),
+                        ),
+                        if (mark.hasNote) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          ReadingMarkNote(mark: mark),
+                        ],
+                      ],
+                    ),
+                  ),
+                  for (final a in ReadingMarkAction.of(mark))
+                    ListTile(
+                      leading: Icon(a.icon),
+                      title: Text(a.label(mark)),
+                      onTap: () => Navigator.pop(ctx, a),
+                    ),
+                ],
               ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title:
-                    Text(mark.label == null ? 'تسمية العلامة' : 'تعديل الاسم'),
-                onTap: () => Navigator.pop(ctx, 'rename'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_outline_rounded),
-                title: const Text('حذف العلامة'),
-                onTap: () => Navigator.pop(ctx, 'delete'),
-              ),
-            ],
+            ),
           ),
         );
       },
     );
-    if (!mounted) return;
-    switch (action) {
-      case 'rename':
-        await _renameMark(mark);
-      case 'delete':
-        await deleteReadingMarkWithUndo(context, ref, mark);
-    }
+    if (!mounted || action == null) return;
+    await action.run(context, ref, mark);
   }
 
   Future<void> _renameMark(ReadingMark mark) async {

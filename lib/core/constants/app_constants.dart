@@ -25,7 +25,7 @@ class AppConstants {
   static const String dbName = 'al_daa_wal_dawaa.db';
 
   /// v1: progress, downloads — v2: bookmarks, notes — v3: listening_log
-  static const int dbVersion = 4;
+  static const int dbVersion = 5;
 
   static const String tableProgress = 'progress';
   static const String tableDownloads = 'downloads';

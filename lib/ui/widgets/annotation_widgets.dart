@@ -248,7 +248,7 @@ class AnnotationTile extends ConsumerWidget {
                       style: text.labelSmall?.copyWith(color: colors.textMuted),
                     ),
                   if (item.isVoice)
-                    _VoiceNotePlayback(path: item.note!.audioPath!)
+                    VoiceNotePlayback(path: item.note!.audioPath!)
                   else
                     Text(
                       body?.isNotEmpty == true
@@ -306,8 +306,8 @@ class AnnotationTile extends ConsumerWidget {
 }
 
 /// زر تشغيل الملاحظة الصوتية مع شريط تقدمها ومدتها
-class _VoiceNotePlayback extends ConsumerWidget {
-  const _VoiceNotePlayback({required this.path});
+class VoiceNotePlayback extends ConsumerWidget {
+  const VoiceNotePlayback({super.key, required this.path});
 
   final String path;
 

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 
 /// علامة وضعها القارئ على كلمة في نص الكتاب
@@ -10,6 +12,8 @@ class ReadingMark {
     required this.length,
     required this.word,
     this.label,
+    this.note,
+    this.voiceNotes = const [],
     required this.textVersion,
     required this.createdAt,
   });
@@ -28,6 +32,15 @@ class ReadingMark {
   final String word;
   final String? label;
 
+  /// ملاحظة مكتوبة على العلامة
+  final String? note;
+
+  /// مسارات الملاحظات الصوتية على العلامة بترتيب تسجيلها (أسماء الملفات
+  /// فقط داخل النسخة الاحتياطية)
+  final List<String> voiceNotes;
+
+  bool get hasNote => note != null || voiceNotes.isNotEmpty;
+
   /// إصدار نص الكتاب الذي وُضعت عليه العلامة
   final int textVersion;
   final DateTime createdAt;
@@ -42,6 +55,8 @@ class ReadingMark {
         length: json['length'] as int,
         word: json['word'] as String,
         label: json['label'] as String?,
+        note: json['note'] as String?,
+        voiceNotes: decodeVoiceNotes(json['note_audio'] as String?),
         textVersion: json['text_version'] as int,
         createdAt: DateTime.parse(json['created_at'] as String),
       );
@@ -54,11 +69,19 @@ class ReadingMark {
         'length': length,
         'word': word,
         'label': label,
+        'note': note,
+        'note_audio': encodeVoiceNotes(voiceNotes),
         'text_version': textVersion,
         'created_at': createdAt.toIso8601String(),
       };
 
-  ReadingMark copyWith({int? id, String? Function()? label}) => ReadingMark(
+  ReadingMark copyWith({
+    int? id,
+    String? Function()? label,
+    String? Function()? note,
+    List<String>? voiceNotes,
+  }) =>
+      ReadingMark(
         id: id ?? this.id,
         section: section,
         paragraph: paragraph,
@@ -66,7 +89,19 @@ class ReadingMark {
         length: length,
         word: word,
         label: label == null ? this.label : label(),
+        note: note == null ? this.note : note(),
+        voiceNotes: voiceNotes ?? this.voiceNotes,
         textVersion: textVersion,
         createdAt: createdAt,
       );
 }
+
+/// عمود note_audio: قائمة JSON بالمسارات، أو مسار واحد كما في أول إصدار
+List<String> decodeVoiceNotes(String? value) {
+  if (value == null || value.isEmpty) return const [];
+  if (!value.startsWith('[')) return [value];
+  return (jsonDecode(value) as List).cast<String>();
+}
+
+String? encodeVoiceNotes(List<String> paths) =>
+    paths.isEmpty ? null : jsonEncode(paths);

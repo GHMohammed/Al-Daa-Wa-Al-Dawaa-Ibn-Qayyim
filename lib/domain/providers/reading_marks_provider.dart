@@ -65,6 +65,66 @@ class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
     ];
   }
 
+  /// الملاحظة المكتوبة على العلامة؛ النص الفارغ يحذفها
+  Future<void> setNote(int id, String text) async {
+    final value = text.trim().isEmpty ? null : text.trim();
+    await _updateNote(id, (m) => m.copyWith(note: () => value));
+  }
+
+  /// يضيف ملاحظة صوتية إلى العلامة بعد ما سبقها
+  Future<void> addVoiceNote(int id, String path) => _updateNote(
+        id,
+        (m) => m.copyWith(voiceNotes: [...m.voiceNotes, path]),
+      );
+
+  /// يزيل ملاحظة صوتية من العلامة دون حذف ملفها — للحذف القابل للتراجع
+  Future<void> removeVoiceNote(int id, String path) => _updateNote(
+        id,
+        (m) => m.copyWith(
+          voiceNotes: [
+            for (final v in m.voiceNotes)
+              if (v != path) v,
+          ],
+        ),
+      );
+
+  /// يضع الملاحظات كما هي دون حذف أي ملف — للحذف القابل للتراجع
+  Future<void> replaceNote(
+    int id, {
+    String? note,
+    List<String> voiceNotes = const [],
+  }) =>
+      _updateNote(
+        id,
+        (m) => m.copyWith(note: () => note, voiceNotes: voiceNotes),
+      );
+
+  ReadingMark? _byId(int id) {
+    for (final m in state) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  Future<void> _updateNote(
+    int id,
+    ReadingMark Function(ReadingMark) change,
+  ) async {
+    final mark = _byId(id);
+    if (mark == null) return;
+    final updated = change(mark);
+    await _db?.updateReadingMarkNote(
+      id,
+      note: updated.note,
+      voiceNotes: updated.voiceNotes,
+    );
+    if (!mounted) return;
+    state = [
+      for (final m in state)
+        if (m.id == id) updated else m,
+    ];
+  }
+
   /// يحذف العلامة ويُعيدها — لإتاحة «تراجع»
   Future<ReadingMark> remove(ReadingMark mark) async {
     await _db?.deleteReadingMark(mark.id!);

@@ -1,7 +1,11 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/voice_recorder_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,7 +25,68 @@ Future<void> showReadingMarkNameDialog(
   await notifier.rename(mark.id!, label);
 }
 
-/// يحذف العلامة مع رسالة «تراجع»
+/// يكتب الملاحظة على العلامة أو يعدّلها
+Future<void> showReadingMarkNoteEditor(
+  BuildContext context,
+  WidgetRef ref,
+  ReadingMark mark,
+) async {
+  // يُقرأ قبل فتح اللوحة: ظهور لوحة المفاتيح قد يعيد بناء من استدعانا
+  final notifier = ref.read(readingMarksProvider.notifier);
+  final controller = TextEditingController(text: mark.note);
+  final text = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        0,
+        AppSpacing.lg,
+        MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.lg,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            mark.note == null
+                ? 'ملاحظة على «${mark.word}»'
+                : 'تعديل الملاحظة على «${mark.word}»',
+            style: Theme.of(ctx).textTheme.titleMedium,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 8,
+            textInputAction: TextInputAction.newline,
+            decoration: InputDecoration(
+              hintText: 'اكتب ما استفدته من هذا الموضع',
+              filled: true,
+              fillColor: ctx.colors.accentContainer.withValues(alpha: 0.5),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('حفظ الملاحظة'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (text == null || mark.id == null) return;
+  await notifier.setNote(mark.id!, text);
+}
+
+/// يحذف العلامة مع رسالة «تراجع». ملفات ملاحظاتها الصوتية تبقى حتى تنتهي
+/// فرصة التراجع
 Future<void> deleteReadingMarkWithUndo(
   BuildContext context,
   WidgetRef ref,
@@ -29,19 +94,184 @@ Future<void> deleteReadingMarkWithUndo(
 ) async {
   final notifier = ref.read(readingMarksProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
+  await _stopVoice(ref, mark.voiceNotes);
   final removed = await notifier.remove(mark);
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: const Text('حُذفت العلامة'),
-        persist: false,
-        action: SnackBarAction(
-          label: 'تراجع',
-          onPressed: () => notifier.restore(removed),
+  await _undoThenDelete(
+    messenger,
+    'حُذفت العلامة',
+    undo: () => notifier.restore(removed),
+    files: mark.voiceNotes,
+  );
+}
+
+/// يحذف الملاحظة المكتوبة ويُبقي العلامة وتسجيلاتها، مع «تراجع»
+Future<void> deleteReadingMarkTextWithUndo(
+  BuildContext context,
+  WidgetRef ref,
+  ReadingMark mark,
+) async {
+  final id = mark.id;
+  final note = mark.note;
+  if (id == null || note == null) return;
+  final notifier = ref.read(readingMarksProvider.notifier);
+  final messenger = ScaffoldMessenger.of(context);
+  await notifier.setNote(id, '');
+  await _undoThenDelete(
+    messenger,
+    'حُذفت الملاحظة',
+    undo: () => notifier.setNote(id, note),
+  );
+}
+
+/// يحذف تسجيلاً واحداً من تسجيلات العلامة، مع «تراجع»
+Future<void> deleteReadingMarkVoiceWithUndo(
+  BuildContext context,
+  WidgetRef ref,
+  ReadingMark mark,
+  String path,
+) async {
+  final id = mark.id;
+  if (id == null) return;
+  final notifier = ref.read(readingMarksProvider.notifier);
+  final messenger = ScaffoldMessenger.of(context);
+  final before = mark.voiceNotes;
+  await _stopVoice(ref, [path]);
+  await notifier.removeVoiceNote(id, path);
+  await _undoThenDelete(
+    messenger,
+    'حُذف التسجيل',
+    // يعود إلى مكانه بين التسجيلات
+    undo: () => notifier.replaceNote(id, note: mark.note, voiceNotes: before),
+    files: [path],
+  );
+}
+
+/// رسالة «تراجع»؛ إن انتهت دون تراجع تُحذف [files]
+Future<void> _undoThenDelete(
+  ScaffoldMessengerState messenger,
+  String message, {
+  required VoidCallback undo,
+  List<String> files = const [],
+}) async {
+  messenger.hideCurrentSnackBar();
+  final closed = await messenger
+      .showSnackBar(
+        SnackBar(
+          content: Text(message),
+          persist: false,
+          action: SnackBarAction(label: 'تراجع', onPressed: undo),
         ),
-      ),
+      )
+      .closed;
+  if (closed == SnackBarClosedReason.action) return;
+  for (final f in files) {
+    await VoiceNoteStorage.delete(f);
+  }
+}
+
+Future<void> _stopVoice(WidgetRef ref, List<String> paths) async {
+  final playback = ref.read(voiceNotePlayerProvider);
+  if (paths.any(playback.isActive)) {
+    await ref.read(voiceNotePlayerProvider.notifier).stop();
+  }
+}
+
+/// ما يمكن فعله بعلامة في الكتاب — في القارئ وفي «علاماتي»
+enum ReadingMarkAction {
+  rename,
+  writeNote,
+  recordNote,
+  deleteNote,
+  delete;
+
+  static List<ReadingMarkAction> of(ReadingMark mark) => [
+        rename,
+        writeNote,
+        recordNote,
+        if (mark.note != null) deleteNote,
+        delete,
+      ];
+
+  String label(ReadingMark mark) => switch (this) {
+        rename => mark.label == null ? 'تسمية العلامة' : 'تعديل الاسم',
+        writeNote => mark.note == null ? 'كتابة ملاحظة' : 'تعديل الملاحظة',
+        recordNote =>
+          mark.voiceNotes.isEmpty ? 'تسجيل ملاحظة صوتية' : 'إضافة ملاحظة صوتية',
+        deleteNote => 'حذف الملاحظة المكتوبة',
+        delete => 'حذف العلامة',
+      };
+
+  IconData get icon => switch (this) {
+        rename => Icons.label_outline_rounded,
+        writeNote => Icons.edit_note_rounded,
+        recordNote => Icons.mic_none_rounded,
+        deleteNote => Icons.backspace_outlined,
+        delete => Icons.delete_outline_rounded,
+      };
+
+  Future<void> run(BuildContext context, WidgetRef ref, ReadingMark mark) =>
+      switch (this) {
+        rename => showReadingMarkNameDialog(context, ref, mark),
+        writeNote => showReadingMarkNoteEditor(context, ref, mark),
+        recordNote => showBookVoiceRecorder(context, ref, mark),
+        deleteNote => deleteReadingMarkTextWithUndo(context, ref, mark),
+        delete => deleteReadingMarkWithUndo(context, ref, mark),
+      };
+}
+
+/// ملاحظات العلامة كما تُعرض تحتها: النص ثم التسجيلات، لكلٍّ منها زر حذف.
+/// تتبع العلامة المحفوظة، فتتحدّث ولو فُتحت من لوحة
+class ReadingMarkNote extends ConsumerWidget {
+  const ReadingMarkNote({super.key, required this.mark, this.maxLines});
+
+  final ReadingMark mark;
+
+  /// null: النص كاملاً
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = ref
+            .watch(readingMarksProvider)
+            .where((m) => m.id == mark.id)
+            .firstOrNull ??
+        mark;
+    final note = live.note;
+    final voices = live.voiceNotes;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xxs),
+            child: Text(
+              note,
+              maxLines: maxLines,
+              overflow: maxLines == null ? null : TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
+        for (final path in voices)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: Row(
+              children: [
+                Expanded(child: VoiceNotePlayback(path: path)),
+                IconButton(
+                  tooltip: 'حذف التسجيل',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  color: context.colors.textMuted,
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () =>
+                      deleteReadingMarkVoiceWithUndo(context, ref, live, path),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
+  }
 }
 
 /// «في فصل كذا — ص ١٢» لعلامة، إن كان الكتاب محمّلاً
@@ -111,6 +341,7 @@ class ReadingMarkTile extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: text.bodyMedium,
                   ),
+                  if (mark.hasNote) ReadingMarkNote(mark: mark, maxLines: 3),
                   Text(
                     mark.label == null
                         ? 'علامة في الكتاب'
@@ -120,19 +351,13 @@ class ReadingMarkTile extends ConsumerWidget {
                 ],
               ),
             ),
-            PopupMenuButton<String>(
+            PopupMenuButton<ReadingMarkAction>(
               tooltip: 'خيارات',
               icon: Icon(Icons.more_vert_rounded, color: colors.textMuted),
-              onSelected: (action) {
-                if (action == 'delete') {
-                  deleteReadingMarkWithUndo(context, ref, mark);
-                } else {
-                  showReadingMarkNameDialog(context, ref, mark);
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('تسمية')),
-                PopupMenuItem(value: 'delete', child: Text('حذف')),
+              onSelected: (action) => action.run(context, ref, mark),
+              itemBuilder: (_) => [
+                for (final a in ReadingMarkAction.of(mark))
+                  PopupMenuItem(value: a, child: Text(a.label(mark))),
               ],
             ),
           ],
