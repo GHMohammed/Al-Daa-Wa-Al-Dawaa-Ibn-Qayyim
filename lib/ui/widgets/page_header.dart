@@ -9,6 +9,7 @@ class PageHeader extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.child,
+    this.trailing,
   });
 
   final String title;
@@ -16,6 +17,9 @@ class PageHeader extends StatelessWidget {
 
   /// محتوى إضافي أسفل العنوان (مثل شريط الإنجاز)
   final Widget? child;
+
+  /// زر في طرف سطر العنوان (مثل البحث)
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +45,15 @@ class PageHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: text.headlineSmall),
+              if (trailing == null)
+                Text(title, style: text.headlineSmall)
+              else
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: text.headlineSmall)),
+                    trailing!,
+                  ],
+                ),
               if (subtitle != null)
                 Text(
                   subtitle!,
