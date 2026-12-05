@@ -760,94 +760,108 @@ class _ReaderState extends ConsumerState<_Reader> {
       marks.putIfAbsent((m.section, m.paragraph), () => []).add(m);
     }
 
+    final theme = Theme.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: pal.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-      child: Scaffold(
-        backgroundColor: pal.bg,
-        body: SafeArea(
-          child: Column(
-            children: [
-              _TopBar(
-                pal: pal,
-                index: index,
-                top: _top,
-                onContents: () => _showContents(context, pal),
-                onSettings: () => _showSettings(context),
-              ),
-              Expanded(
-                child: Listener(
-                  onPointerDown: _pointerDown,
-                  onPointerMove: _pointerMove,
-                  onPointerUp: _pointerUp,
-                  onPointerCancel: _pointerUp,
-                  child: SelectionArea(
-                    key: _listKey,
-                    contextMenuBuilder: (ctx, region) =>
-                        AdaptiveTextSelectionToolbar.buttonItems(
-                      anchors: region.contextMenuAnchors,
-                      buttonItems: [
-                        ..._markButtons(region),
-                        ...region.contextMenuButtonItems,
-                      ],
-                    ),
-                    child: ScrollablePositionedList.builder(
-                      itemScrollController: _scroll,
-                      itemPositionsListener: _positions,
-                      initialScrollIndex: _top.value,
-                      physics: _pinch != null
-                          ? const NeverScrollableScrollPhysics()
-                          : null,
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.lg + 2,
-                        AppSpacing.sm,
-                        AppSpacing.lg + 2,
-                        AppSpacing.xxxl,
+      // رسائل القارئ («هنا توقفت»، العلامات…) بلون صفحة القراءة لا ثيم التطبيق
+      child: Theme(
+        data: theme.copyWith(
+          snackBarTheme: theme.snackBarTheme.copyWith(
+            backgroundColor: pal.chip,
+            contentTextStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: pal.ink,
+            ),
+            actionTextColor: pal.onChip,
+            closeIconColor: pal.muted,
+          ),
+        ),
+        child: Scaffold(
+          backgroundColor: pal.bg,
+          body: SafeArea(
+            child: Column(
+              children: [
+                _TopBar(
+                  pal: pal,
+                  index: index,
+                  top: _top,
+                  onContents: () => _showContents(context, pal),
+                  onSettings: () => _showSettings(context),
+                ),
+                Expanded(
+                  child: Listener(
+                    onPointerDown: _pointerDown,
+                    onPointerMove: _pointerMove,
+                    onPointerUp: _pointerUp,
+                    onPointerCancel: _pointerUp,
+                    child: SelectionArea(
+                      key: _listKey,
+                      contextMenuBuilder: (ctx, region) =>
+                          AdaptiveTextSelectionToolbar.buttonItems(
+                        anchors: region.contextMenuAnchors,
+                        buttonItems: [
+                          ..._markButtons(region),
+                          ...region.contextMenuButtonItems,
+                        ],
                       ),
-                      itemCount: index.items.length,
-                      itemBuilder: (_, i) {
-                        final item = index.items[i];
-                        if (item.kind != ReaderItemKind.paragraph) {
-                          return _ItemView(
-                            item: item,
-                            section: index.book.sections[item.section],
-                            pal: pal,
-                            settings: settings,
-                            onLesson: _openLesson,
+                      child: ScrollablePositionedList.builder(
+                        itemScrollController: _scroll,
+                        itemPositionsListener: _positions,
+                        initialScrollIndex: _top.value,
+                        physics: _pinch != null
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.lg + 2,
+                          AppSpacing.sm,
+                          AppSpacing.lg + 2,
+                          AppSpacing.xxxl,
+                        ),
+                        itemCount: index.items.length,
+                        itemBuilder: (_, i) {
+                          final item = index.items[i];
+                          if (item.kind != ReaderItemKind.paragraph) {
+                            return _ItemView(
+                              item: item,
+                              section: index.book.sections[item.section],
+                              pal: pal,
+                              settings: settings,
+                              onLesson: _openLesson,
+                            );
+                          }
+                          return ValueListenableBuilder<(int, int, int)?>(
+                            valueListenable: _flash,
+                            builder: (_, flash, __) => _ItemView(
+                              item: item,
+                              section: index.book.sections[item.section],
+                              pal: pal,
+                              settings: settings,
+                              onLesson: _openLesson,
+                              textKey:
+                                  _paragraphKeys.putIfAbsent(i, GlobalKey.new),
+                              marks: marks[(item.section, item.paragraph)] ??
+                                  const [],
+                              flash: flash != null && flash.$1 == i
+                                  ? (flash.$2, flash.$3)
+                                  : null,
+                              onPress: (global) => _lastPress = (i, global),
+                              onTap: (global) => _onParagraphTap(i, global),
+                              onSelection: (notifier) {
+                                if (notifier == null) {
+                                  _selections.remove(i);
+                                } else {
+                                  _selections[i] = notifier;
+                                }
+                              },
+                            ),
                           );
-                        }
-                        return ValueListenableBuilder<(int, int, int)?>(
-                          valueListenable: _flash,
-                          builder: (_, flash, __) => _ItemView(
-                            item: item,
-                            section: index.book.sections[item.section],
-                            pal: pal,
-                            settings: settings,
-                            onLesson: _openLesson,
-                            textKey:
-                                _paragraphKeys.putIfAbsent(i, GlobalKey.new),
-                            marks: marks[(item.section, item.paragraph)] ??
-                                const [],
-                            flash: flash != null && flash.$1 == i
-                                ? (flash.$2, flash.$3)
-                                : null,
-                            onPress: (global) => _lastPress = (i, global),
-                            onTap: (global) => _onParagraphTap(i, global),
-                            onSelection: (notifier) {
-                              if (notifier == null) {
-                                _selections.remove(i);
-                              } else {
-                                _selections[i] = notifier;
-                              }
-                            },
-                          ),
-                        );
-                      },
+                        },
+                      ),
                     ),
                   ),
                 ),
-              ),
-              _BottomBar(pal: pal, index: index, top: _top),
-            ],
+                _BottomBar(pal: pal, index: index, top: _top),
+              ],
+            ),
           ),
         ),
       ),

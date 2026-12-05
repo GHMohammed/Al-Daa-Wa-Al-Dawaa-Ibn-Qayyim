@@ -1,4 +1,4 @@
-package com.example.al_daa_wal_dawaa
+package dev.mohammednour.aldaawaldawaa
 
 import android.content.Intent
 import android.net.Uri

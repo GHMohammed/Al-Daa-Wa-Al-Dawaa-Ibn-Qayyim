@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.al_daa_wal_dawaa"
+    namespace = "dev.mohammednour.aldaawaldawaa"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -19,7 +19,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.al_daa_wal_dawaa"
+        // معرّف التطبيق ثابت إلى الأبد: تغييره يجعل أندرويد يعدّه تطبيقاً آخر
+        // (كان com.example.al_daa_wal_dawaa حتى 1.1.0)
+        applicationId = "dev.mohammednour.aldaawaldawaa"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
