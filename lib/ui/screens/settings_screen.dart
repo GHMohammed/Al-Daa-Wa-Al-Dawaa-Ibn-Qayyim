@@ -11,12 +11,14 @@ import 'package:al_daa_wal_dawaa/domain/providers/listening_stats.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -64,6 +66,11 @@ class SettingsScreen extends StatelessWidget {
                     _SectionLabel(label: 'النسخ الاحتياطي'),
                     SizedBox(height: 8),
                     _BackupCard(),
+                    SizedBox(height: 24),
+                    // ── المحذوفات ─────────────────────────────────────
+                    _SectionLabel(label: 'المحذوفات'),
+                    SizedBox(height: 8),
+                    _TrashCard(),
                     SizedBox(height: 24),
                     // ── عن التطبيق ────────────────────────────────────
                     _SectionLabel(label: 'عن التطبيق'),
@@ -1120,4 +1127,49 @@ String reminderTimeLabel(int minutes) {
   final m = (minutes % 60).toString().padLeft(2, '0');
   final h12 = h % 12 == 0 ? 12 : h % 12;
   return '$h12:$m ${h < 12 ? 'ص' : 'م'}';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// سلة المحذوفات
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _TrashCard extends ConsumerWidget {
+  const _TrashCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = ref.watch(trashProvider).length;
+    final muted =
+        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    return _SettingsCard(
+      child: InkWell(
+        onTap: () => context.push('/trash'),
+        child: Row(
+          children: [
+            const _IconBox(icon: Icons.delete_outline_rounded, size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('سلة المحذوفات', style: TextStyle(fontSize: 14)),
+                  Text(
+                    switch (count) {
+                      0 => 'فارغة',
+                      1 => 'عنصر واحد',
+                      2 => 'عنصران',
+                      <= 10 => '$count عناصر',
+                      _ => '$count عنصراً',
+                    },
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_left_rounded, color: muted),
+          ],
+        ),
+      ),
+    );
+  }
 }

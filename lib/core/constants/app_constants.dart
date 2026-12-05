@@ -25,7 +25,7 @@ class AppConstants {
   static const String dbName = 'al_daa_wal_dawaa.db';
 
   /// v1: progress, downloads — v2: bookmarks, notes — v3: listening_log
-  static const int dbVersion = 5;
+  static const int dbVersion = 6;
 
   static const String tableProgress = 'progress';
   static const String tableDownloads = 'downloads';
@@ -33,6 +33,7 @@ class AppConstants {
   static const String tableNotes = 'notes';
   static const String tableListeningLog = 'listening_log';
   static const String tableReadingMarks = 'reading_marks';
+  static const String tableTrash = 'trash';
 
   static const String androidNotificationChannelId =
       'com.example.al_daa_wal_dawaa.audio';

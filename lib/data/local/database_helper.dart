@@ -3,6 +3,7 @@ import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/progress_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -41,6 +42,7 @@ class DatabaseHelper {
     await _createV3(db);
     await _createV4(db);
     await _createV5(db);
+    await _createV6(db);
   }
 
   /// ترقية تطبيق موجود: ننفّذ فقط ما ينقصه دون المساس ببيانات المستخدم
@@ -55,6 +57,19 @@ class DatabaseHelper {
     if (reaches(3)) await _createV3(db);
     if (reaches(4)) await _createV4(db);
     if (reaches(5)) await _createV5(db);
+    if (reaches(6)) await _createV6(db);
+  }
+
+  /// سلة المحذوفات: نسخة JSON مما حُذف تكفي لاسترجاعه
+  static Future<void> _createV6(Database db) async {
+    await db.execute('''
+      CREATE TABLE ${AppConstants.tableTrash} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        deleted_at TEXT NOT NULL
+      )
+    ''');
   }
 
   /// ملاحظة مكتوبة وصوتية على علامة الكتاب
@@ -333,6 +348,29 @@ class DatabaseHelper {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  // ── سلة المحذوفات ─────────────────────────────────────────────────
+
+  Future<List<TrashItem>> getTrash() async {
+    final db = await database;
+    final rows =
+        await db.query(AppConstants.tableTrash, orderBy: 'deleted_at DESC');
+    return rows.map(TrashItem.fromJson).toList();
+  }
+
+  Future<TrashItem> insertTrash(TrashItem item) async {
+    final db = await database;
+    final id = await db.insert(
+      AppConstants.tableTrash,
+      item.toJson()..remove('id'),
+    );
+    return item.withId(id);
+  }
+
+  Future<void> deleteTrash(int id) async {
+    final db = await database;
+    await db.delete(AppConstants.tableTrash, where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> deleteReadingMark(int id) async {

@@ -1,3 +1,5 @@
+import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart'
+    show readingMarkKey;
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
@@ -138,6 +140,35 @@ class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
     if (!mounted) return;
     state = [saved, ...state]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  /// يسترجع علامة من السلة. إن كانت العلامة نفسها موجودة (استُرجعت
+  /// ملاحظة منها قبلها مثلاً) تُضاف إليها ملاحظاتها بدل علامة مكررة
+  Future<void> restoreOrMerge(ReadingMark mark) async {
+    final key = readingMarkKey(mark);
+    final local = state.where((m) => readingMarkKey(m) == key).firstOrNull;
+    if (local == null) return restore(mark);
+    final incoming = mark.note;
+    final note = switch ((local.note, incoming)) {
+      (null, _) => incoming,
+      (final a?, final b?) when a != b => '$a\n\n$b',
+      (final a, _) => a,
+    };
+    await _updateNote(
+      local.id!,
+      (m) => m.copyWith(
+        note: () => note,
+        label: () => m.label ?? mark.label,
+        voiceNotes: [
+          ...m.voiceNotes,
+          for (final v in mark.voiceNotes)
+            if (!m.voiceNotes.contains(v)) v,
+        ],
+      ),
+    );
+    if (local.label == null && mark.label != null) {
+      await rename(local.id!, mark.label!);
+    }
   }
 
   Future<ReadingMark> _insert(ReadingMark mark) async {

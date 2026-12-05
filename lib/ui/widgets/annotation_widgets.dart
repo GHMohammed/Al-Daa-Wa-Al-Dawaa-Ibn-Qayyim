@@ -1,8 +1,9 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
-import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
+import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,7 +149,7 @@ Future<void> showNoteEditor(
   }
 }
 
-/// يحذف العنصر مع إمكانية التراجع من الرسالة
+/// ينقل العنصر إلى سلة المحذوفات، مع «تراجع» في الرسالة
 Future<void> deleteAnnotationWithUndo(
   BuildContext context,
   WidgetRef ref,
@@ -156,30 +157,42 @@ Future<void> deleteAnnotationWithUndo(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   final notifier = ref.read(annotationsProvider.notifier);
+  final trash = ref.read(trashProvider.notifier);
   final audioPath = item.note?.audioPath;
   if (audioPath != null &&
       ref.read(voiceNotePlayerProvider).isActive(audioPath)) {
     await ref.read(voiceNotePlayerProvider.notifier).stop();
   }
-  final removed = await notifier.remove(item);
-  messenger.hideCurrentSnackBar();
-  final closed = messenger
-      .showSnackBar(
-        SnackBar(
-          content: Text(item.isNote ? 'حُذفت الملاحظة' : 'حُذفت العلامة'),
-          // تختفي وحدها، وإلا بقيت ولم يُحذف ملف الملاحظة الصوتية أبداً
-          persist: false,
-          action: SnackBarAction(
-            label: 'تراجع',
-            onPressed: () => notifier.restore(removed),
-          ),
-        ),
-      )
-      .closed;
-  // ملف الملاحظة الصوتية يبقى حتى تنتهي فرصة التراجع
-  if (audioPath != null && await closed != SnackBarClosedReason.action) {
-    await VoiceNoteStorage.delete(audioPath);
-  }
+  await notifier.remove(item);
+  final trashed = await trash.add(
+    item.isNote
+        ? TrashItem.lessonNote(item.note!)
+        : TrashItem.lessonBookmark(item.bookmark!),
+  );
+  showTrashedSnackBar(
+    messenger,
+    item.isNote
+        ? 'نُقلت الملاحظة إلى المحذوفات'
+        : 'نُقلت العلامة إلى المحذوفات',
+    undo: () => trash.restore(trashed),
+  );
+}
+
+/// رسالة الحذف مع «تراجع» يُعيد ما نُقل إلى السلة
+void showTrashedSnackBar(
+  ScaffoldMessengerState messenger,
+  String message, {
+  required VoidCallback undo,
+}) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        persist: false,
+        action: SnackBarAction(label: 'تراجع', onPressed: undo),
+      ),
+    );
 }
 
 /// صف علامة أو ملاحظة — يُستخدم في قائمة المشغّل وشاشة «علاماتي»

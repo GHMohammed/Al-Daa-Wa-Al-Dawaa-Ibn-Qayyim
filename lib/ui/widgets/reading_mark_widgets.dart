@@ -1,8 +1,9 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
-import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/voice_recorder_sheet.dart';
@@ -82,29 +83,33 @@ Future<void> showReadingMarkNoteEditor(
     ),
   );
   if (text == null || mark.id == null) return;
+  // مسح النص كله حذفٌ للملاحظة: تذهب إلى السلة لا إلى العدم
+  if (text.trim().isEmpty && mark.note != null && context.mounted) {
+    return deleteReadingMarkTextWithUndo(context, ref, mark);
+  }
   await notifier.setNote(mark.id!, text);
 }
 
-/// يحذف العلامة مع رسالة «تراجع». ملفات ملاحظاتها الصوتية تبقى حتى تنتهي
-/// فرصة التراجع
+/// ينقل العلامة بملاحظاتها إلى سلة المحذوفات، مع «تراجع»
 Future<void> deleteReadingMarkWithUndo(
   BuildContext context,
   WidgetRef ref,
   ReadingMark mark,
 ) async {
   final notifier = ref.read(readingMarksProvider.notifier);
+  final trash = ref.read(trashProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
   await _stopVoice(ref, mark.voiceNotes);
-  final removed = await notifier.remove(mark);
-  await _undoThenDelete(
+  await notifier.remove(mark);
+  final trashed = await trash.add(TrashItem.bookMark(mark));
+  showTrashedSnackBar(
     messenger,
-    'حُذفت العلامة',
-    undo: () => notifier.restore(removed),
-    files: mark.voiceNotes,
+    'نُقلت العلامة إلى المحذوفات',
+    undo: () => trash.restore(trashed),
   );
 }
 
-/// يحذف الملاحظة المكتوبة ويُبقي العلامة وتسجيلاتها، مع «تراجع»
+/// ينقل الملاحظة المكتوبة إلى السلة ويُبقي العلامة وتسجيلاتها
 Future<void> deleteReadingMarkTextWithUndo(
   BuildContext context,
   WidgetRef ref,
@@ -114,16 +119,18 @@ Future<void> deleteReadingMarkTextWithUndo(
   final note = mark.note;
   if (id == null || note == null) return;
   final notifier = ref.read(readingMarksProvider.notifier);
+  final trash = ref.read(trashProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
   await notifier.setNote(id, '');
-  await _undoThenDelete(
+  final trashed = await trash.add(TrashItem.bookMarkNote(mark, note));
+  showTrashedSnackBar(
     messenger,
-    'حُذفت الملاحظة',
-    undo: () => notifier.setNote(id, note),
+    'نُقلت الملاحظة إلى المحذوفات',
+    undo: () => trash.restore(trashed),
   );
 }
 
-/// يحذف تسجيلاً واحداً من تسجيلات العلامة، مع «تراجع»
+/// ينقل تسجيلاً واحداً من تسجيلات العلامة إلى السلة
 Future<void> deleteReadingMarkVoiceWithUndo(
   BuildContext context,
   WidgetRef ref,
@@ -133,40 +140,16 @@ Future<void> deleteReadingMarkVoiceWithUndo(
   final id = mark.id;
   if (id == null) return;
   final notifier = ref.read(readingMarksProvider.notifier);
+  final trash = ref.read(trashProvider.notifier);
   final messenger = ScaffoldMessenger.of(context);
-  final before = mark.voiceNotes;
   await _stopVoice(ref, [path]);
   await notifier.removeVoiceNote(id, path);
-  await _undoThenDelete(
+  final trashed = await trash.add(TrashItem.bookMarkVoice(mark, path));
+  showTrashedSnackBar(
     messenger,
-    'حُذف التسجيل',
-    // يعود إلى مكانه بين التسجيلات
-    undo: () => notifier.replaceNote(id, note: mark.note, voiceNotes: before),
-    files: [path],
+    'نُقل التسجيل إلى المحذوفات',
+    undo: () => trash.restore(trashed),
   );
-}
-
-/// رسالة «تراجع»؛ إن انتهت دون تراجع تُحذف [files]
-Future<void> _undoThenDelete(
-  ScaffoldMessengerState messenger,
-  String message, {
-  required VoidCallback undo,
-  List<String> files = const [],
-}) async {
-  messenger.hideCurrentSnackBar();
-  final closed = await messenger
-      .showSnackBar(
-        SnackBar(
-          content: Text(message),
-          persist: false,
-          action: SnackBarAction(label: 'تراجع', onPressed: undo),
-        ),
-      )
-      .closed;
-  if (closed == SnackBarClosedReason.action) return;
-  for (final f in files) {
-    await VoiceNoteStorage.delete(f);
-  }
 }
 
 Future<void> _stopVoice(WidgetRef ref, List<String> paths) async {
