@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// ألوان صفحة القراءة — مستقلة عن ثيم التطبيق (فاتح/ورقي/داكن)
 class _ReaderPalette {
@@ -278,9 +279,15 @@ class _ReaderState extends ConsumerState<_Reader> {
     if (_pinch != null && _pointers.length < 2) setState(() => _pinch = null);
   }
 
+  /// الشاشة تبقى مضاءة ما دام الكتاب ظاهراً، ثم تعود لمهلة الهاتف
+  static void _keepScreenOn(bool on) => unawaited(
+        WakelockPlus.toggle(enable: on).catchError((Object _) {}),
+      );
+
   @override
   void initState() {
     super.initState();
+    _keepScreenOn(true);
     _top = ValueNotifier(widget.index.indexOf(widget.initial));
     _position = ref.read(readingPositionProvider.notifier);
     _positions.itemPositions.addListener(_onScroll);
@@ -710,6 +717,7 @@ class _ReaderState extends ConsumerState<_Reader> {
 
   @override
   void dispose() {
+    _keepScreenOn(false);
     _saveDebounce?.cancel();
     _flashTimer?.cancel();
     // تعديل حالة مزوّد أثناء إغلاق الشجرة ممنوع، فنحفظ بعد انتهاء الإطار؛
@@ -729,7 +737,11 @@ class _ReaderState extends ConsumerState<_Reader> {
     if (ref.read(playerProvider).currentLesson?.id != lessonId) {
       unawaited(ref.read(playerProvider.notifier).play(item.lesson));
     }
-    if (mounted) context.push('/player/$lessonId');
+    if (!mounted) return;
+    // المشغّل فوق القارئ: لا داعي لإبقاء الشاشة مضاءة حتى العودة
+    _keepScreenOn(false);
+    await context.push('/player/$lessonId');
+    if (mounted) _keepScreenOn(true);
   }
 
   @override
