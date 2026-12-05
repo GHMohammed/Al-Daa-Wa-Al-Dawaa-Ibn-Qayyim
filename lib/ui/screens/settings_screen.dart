@@ -1,5 +1,6 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/data/backup/backup_files.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
@@ -14,7 +15,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
-import 'package:file_picker/file_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -750,17 +751,49 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
   }
 
   Future<void> _export() async {
+    final save = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.save_alt_rounded),
+              title: const Text('حفظ في الهاتف'),
+              subtitle: const Text('في مجلد التنزيلات، تستعيدها منه متى احتجت'),
+              onTap: () => Navigator.pop(ctx, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.ios_share_rounded),
+              title: const Text('مشاركة'),
+              subtitle: const Text('إلى الرسائل المحفوظة في تيليجرام أو غيرها'),
+              onTap: () => Navigator.pop(ctx, false),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (save == null || !mounted) return;
     setState(() => _busy = true);
     try {
       final file = await BackupService.export();
-      final result = await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/zip')],
-          text: 'نسخة احتياطية — شرح كتاب الداء والدواء',
-        ),
-      );
-      // أندرويد لا يخبر دائماً بما اختاره المستخدم؛ نعدّها نسخة ما لم يُلغِ
-      if (result.status != ShareResultStatus.dismissed) {
+      final bool done;
+      if (save) {
+        done = await BackupFiles.save(file);
+        if (done) _snack('حُفظت النسخة في الهاتف');
+      } else {
+        final result = await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path, mimeType: 'application/zip')],
+            text: 'نسخة احتياطية — شرح كتاب الداء والدواء',
+          ),
+        );
+        // أندرويد لا يخبر دائماً بما اختاره المستخدم؛ نعدّها نسخة ما لم يُلغِ
+        done = result.status != ShareResultStatus.dismissed;
+      }
+      if (done) {
         await ref.read(sharedPrefsProvider).setString(
               BackupService.lastExportKey,
               DateTime.now().toIso8601String(),
@@ -774,11 +807,17 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
   }
 
   Future<void> _import() async {
-    final picked = await FilePicker.pickFile(type: FileType.any);
-    if (picked == null || !mounted) return;
+    final Uint8List? bytes;
+    try {
+      bytes = await BackupFiles.pick();
+    } catch (_) {
+      _snack('تعذّرت قراءة الملف');
+      return;
+    }
+    if (bytes == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      final preview = BackupService.read(await picked.readAsBytes());
+      final preview = BackupService.read(bytes);
       if (!mounted) return;
       final confirmed = await _confirm(preview.manifest);
       if (confirmed != true) return;

@@ -32,9 +32,9 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
-        <!-- نشاط Flutter مع دعم audio_service -->
+        <!-- نشاط Flutter مع دعم audio_service (MainActivity يرث AudioServiceActivity) -->
         <activity
-            android:name="com.ryanheise.audioservice.AudioServiceActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""

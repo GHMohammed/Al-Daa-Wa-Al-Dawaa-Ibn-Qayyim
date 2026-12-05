@@ -88,7 +88,8 @@ abstract final class BackupService {
               await file.readAsBytes(),
             ),
           );
-          voiceCount++;
+          // لا تُعدّ مع ملاحظات الدروس الصوتية: الملخص يقول «ملاحظات (منها
+          // صوتية)»، وتسجيلات العلامات جزء من «علامات في الكتاب»
         }
         names.add(name);
       }
