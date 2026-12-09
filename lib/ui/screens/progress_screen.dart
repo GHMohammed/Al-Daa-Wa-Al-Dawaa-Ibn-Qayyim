@@ -456,7 +456,7 @@ class _ReadingCard extends ConsumerWidget {
                   saved == null ? 'ابدأ' : 'أكمل',
                   style: text.labelLarge?.copyWith(color: colors.brand),
                 ),
-                Icon(Icons.chevron_left_rounded, color: colors.brand),
+                Icon(Icons.chevron_right_rounded, color: colors.brand),
               ],
             ),
           ),
