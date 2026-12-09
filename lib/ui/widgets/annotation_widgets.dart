@@ -3,8 +3,11 @@ import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -149,6 +152,47 @@ Future<void> showNoteEditor(
   }
 }
 
+/// يشارك ملاحظة الدرس المكتوبة صورةً، باسم الشيخ ورقم الدرس
+Future<void> shareLessonNote(
+  BuildContext context,
+  WidgetRef ref,
+  NoteModel note,
+) async {
+  final text = note.text;
+  if (text == null || text.trim().isEmpty) return;
+  final lesson = ref
+      .read(lessonsProvider)
+      .valueOrNull
+      ?.map((l) => l.lesson)
+      .where((l) => l.id == note.lessonId)
+      .firstOrNull;
+  const title = 'الداء والدواء';
+  const sheikh = 'الشيخ ${AppConstants.sheikhName}';
+  // الاسم كاملاً لا يتسع في أسفل البطاقة
+  await showQuoteShareSheet(
+    context,
+    paragraphs: const [],
+    note: text,
+    title: title,
+    author: 'الشيخ عبد الرزاق البدر',
+    place: 'الدرس ${note.lessonId}',
+    caption: quoteCaption(
+      const [],
+      note: text,
+      source: [
+        'من شرح $sheikh لكتاب $title',
+        [
+          'الدرس ${note.lessonId}',
+          if (lesson != null) lesson.title,
+        ].join(': '),
+        'عند ${_at(note.position)}',
+      ].join('، '),
+    ),
+    fileTag: 'lesson_note_${note.id ?? 0}',
+    font: ref.read(readerSettingsProvider).font,
+  );
+}
+
 /// ينقل العنصر إلى سلة المحذوفات، مع «تراجع» في الرسالة
 Future<void> deleteAnnotationWithUndo(
   BuildContext context,
@@ -290,6 +334,8 @@ class AnnotationTile extends ConsumerWidget {
               onSelected: (action) {
                 if (action == 'delete') {
                   deleteAnnotationWithUndo(context, ref, item);
+                } else if (action == 'share') {
+                  shareLessonNote(context, ref, item.note!);
                 } else if (item.isNote) {
                   showNoteEditor(
                     context,
@@ -307,6 +353,11 @@ class AnnotationTile extends ConsumerWidget {
                   PopupMenuItem(
                     value: 'edit',
                     child: Text(item.isNote ? 'تعديل' : 'تسمية'),
+                  ),
+                if (item.isNote && !item.isVoice)
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: Text('مشاركة كصورة'),
                   ),
                 const PopupMenuItem(value: 'delete', child: Text('حذف')),
               ],

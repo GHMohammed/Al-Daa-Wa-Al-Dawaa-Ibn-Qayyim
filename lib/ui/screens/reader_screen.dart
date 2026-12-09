@@ -580,14 +580,22 @@ class _ReaderState extends ConsumerState<_Reader> {
     }
     final (firstItem, firstStart, _) = ranges.first;
     final first = widget.index.items[firstItem];
+    // بلا سنتي الميلاد والوفاة
+    final author = book.author.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+    final page =
+        book.sections[first.section].pageAt(first.paragraph, firstStart);
     showQuoteShareSheet(
       context,
       paragraphs: paragraphs,
       title: book.title,
-      // بلا سنتي الميلاد والوفاة
-      author: book.author.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim(),
-      page: book.sections[first.section].pageAt(first.paragraph, firstStart),
-      section: book.sections[first.section].title,
+      author: author,
+      place: 'ص $page',
+      caption: quoteCaption(
+        paragraphs,
+        source: '${book.title} لـ$author، '
+            '${book.sections[first.section].title}، ص $page',
+      ),
+      fileTag: '$page',
       font: settings.font,
     );
   }

@@ -47,6 +47,8 @@ dependencies:
   flutter_timezone: ^5.1.1
   wakelock_plus: ^1.8.2
   pdf: ^3.13.1
+  flutter_localizations:
+    sdk: flutter
 
 dev_dependencies:
   flutter_test:

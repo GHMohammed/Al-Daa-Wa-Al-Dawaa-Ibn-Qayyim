@@ -14,6 +14,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -172,6 +173,11 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
       darkTheme: AppTheme.darkTheme,
       themeMode: ref.watch(appSettingsProvider.select((s) => s.themeMode)),
       routerConfig: AppRouter.router,
+      // واجهة Flutter الجاهزة بالعربية: نافذة الوقت، قائمة النسخ والتحديد،
+      // تلميحات الأزرار
+      locale: const Locale('ar'),
+      supportedLocales: const [Locale('ar')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
         child: child!,

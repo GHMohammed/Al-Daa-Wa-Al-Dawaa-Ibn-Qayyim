@@ -59,8 +59,8 @@ class _Look {
       };
 }
 
-/// صورة اقتباس من الكتاب للمشاركة: بطاقة فيها النص، وفي أسفلها اسم الكتاب
-/// في طرف ومؤلفه في الطرف الآخر ورقم الصفحة بينهما. الصورة هي البطاقة نفسها، يتبع ارتفاعها
+/// صورة اقتباس من الكتاب للمشاركة: بطاقة فيها النص (ومعه ملاحظة القارئ إن
+/// شاركها)، وفي أسفلها اسم الكتاب في طرف ومؤلفه في الطرف الآخر والموضع بينهما. الصورة هي البطاقة نفسها، يتبع ارتفاعها
 /// النص. زواياها قائمة: الزوايا المستديرة تكون شفافة فتظهر بلون آخر في
 /// القصص والمحادثات
 class QuoteCard extends StatelessWidget {
@@ -69,8 +69,9 @@ class QuoteCard extends StatelessWidget {
     required this.paragraphs,
     required this.title,
     required this.author,
-    required this.page,
+    required this.place,
     required this.font,
+    this.note,
     this.style = QuoteCardStyle.dark,
   });
 
@@ -81,15 +82,20 @@ class QuoteCard extends StatelessWidget {
   final String title;
   final String author;
 
-  /// رقم الصفحة المطبوعة، في وسط أسفل البطاقة
-  final int page;
+  /// الموضع في وسط أسفل البطاقة: «ص 12» أو «الدرس 4»
+  final String place;
+
+  /// ملاحظة القارئ تحت النص المقتبس (أو وحدها إن لم يكن نص)
+  final String? note;
   final ReaderFont font;
   final QuoteCardStyle style;
 
-  int get _length => paragraphs.fold<int>(
+  int get _length =>
+      paragraphs.fold<int>(
         0,
         (n, runs) => n + runs.fold<int>(0, (m, r) => m + r.text.length),
-      );
+      ) +
+      (note?.length ?? 0);
 
   double get _fontSize {
     final length = _length;
@@ -127,6 +133,17 @@ class QuoteCard extends StatelessWidget {
       height: 1.4,
     );
 
+    final note = this.note;
+    // مع الملاحظة يصغر النص المقتبس قليلاً وتكون الملاحظة هي الأبرز
+    final quoteScale = note == null ? 1.0 : 0.85;
+    TextStyle quoteStyle(RunKind kind) {
+      final st = styleOf(kind);
+      return st.copyWith(
+        fontSize: (st.fontSize ?? size) * quoteScale,
+        color: note != null && st.color == look.ink ? look.muted : st.color,
+      );
+    }
+
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -137,10 +154,22 @@ class QuoteCard extends StatelessWidget {
             TextSpan(
               children: [
                 for (final r in runs)
-                  TextSpan(text: r.text, style: styleOf(r.kind)),
+                  TextSpan(text: r.text, style: quoteStyle(r.kind)),
               ],
             ),
           ),
+        ],
+        if (note != null) ...[
+          if (paragraphs.isNotEmpty) SizedBox(height: size * 0.9),
+          Text(
+            'فائدتي',
+            style: ui.copyWith(
+              color: look.hadith,
+              fontWeight: AppTypography.bold,
+            ),
+          ),
+          SizedBox(height: size * 0.2),
+          Text(note.trim(), style: base),
         ],
       ],
     );
@@ -163,7 +192,7 @@ class QuoteCard extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text('ص $page', style: ui),
+          child: Text(place, style: ui),
         ),
         Expanded(
           child: Text(
@@ -207,15 +236,35 @@ class QuoteCard extends StatelessWidget {
   }
 }
 
-/// يعرض البطاقة للمعاينة، مع اختيار لونها، ثم يشاركها صورةً
+/// النص المرافق لصورة الاقتباس: الملاحظة إن وُجدت، ثم المقتبس، ثم المصدر
+String quoteCaption(
+  List<List<TextRun>> paragraphs, {
+  String? note,
+  required String source,
+}) {
+  final quote = paragraphs
+      .map((runs) => runs.map((r) => r.text).join().trim())
+      .where((t) => t.isNotEmpty)
+      .join('\n\n');
+  return [
+    if (note != null && note.trim().isNotEmpty) note.trim(),
+    if (quote.isNotEmpty) note == null ? quote : '«$quote»',
+    '— $source',
+  ].join('\n\n');
+}
+
+/// يعرض البطاقة للمعاينة، مع اختيار لونها، ثم يشاركها صورةً. [caption]
+/// النص المرافق للصورة، و[fileTag] يميّز اسم ملفها
 Future<void> showQuoteShareSheet(
   BuildContext context, {
   required List<List<TextRun>> paragraphs,
   required String title,
   required String author,
-  required int page,
-  required String section,
+  required String place,
+  required String caption,
+  required String fileTag,
   required ReaderFont font,
+  String? note,
 }) =>
     showModalBottomSheet<void>(
       context: context,
@@ -225,9 +274,11 @@ Future<void> showQuoteShareSheet(
         paragraphs: paragraphs,
         title: title,
         author: author,
-        page: page,
-        section: section,
+        place: place,
+        caption: caption,
+        fileTag: fileTag,
         font: font,
+        note: note,
       ),
     );
 
@@ -236,17 +287,21 @@ class _QuoteShareSheet extends StatefulWidget {
     required this.paragraphs,
     required this.title,
     required this.author,
-    required this.page,
-    required this.section,
+    required this.place,
+    required this.caption,
+    required this.fileTag,
     required this.font,
+    this.note,
   });
 
   final List<List<TextRun>> paragraphs;
   final String title;
   final String author;
-  final int page;
-  final String section;
+  final String place;
+  final String caption;
+  final String fileTag;
   final ReaderFont font;
+  final String? note;
 
   @override
   State<_QuoteShareSheet> createState() => _QuoteShareSheetState();
@@ -257,15 +312,6 @@ class _QuoteShareSheetState extends State<_QuoteShareSheet> {
   var _style = QuoteCardStyle.dark;
   var _busy = false;
 
-  /// نص يرافق الصورة (يظهر تعليقاً في تيليجرام وواتساب)
-  String get _caption {
-    final quote = widget.paragraphs
-        .map((runs) => runs.map((r) => r.text).join().trim())
-        .join('\n\n');
-    return '$quote\n\n— ${widget.title} لـ${widget.author}، '
-        '${widget.section}، ص ${widget.page}';
-  }
-
   Future<void> _share() async {
     setState(() => _busy = true);
     try {
@@ -275,12 +321,12 @@ class _QuoteShareSheetState extends State<_QuoteShareSheet> {
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       final dir = await getTemporaryDirectory();
-      final file = File(p.join(dir.path, 'quote_${widget.page}.png'));
+      final file = File(p.join(dir.path, 'quote_${widget.fileTag}.png'));
       await file.writeAsBytes(png!.buffer.asUint8List(), flush: true);
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/png')],
-          text: _caption,
+          text: widget.caption,
         ),
       );
       if (mounted) Navigator.of(context).pop();
@@ -321,7 +367,8 @@ class _QuoteShareSheetState extends State<_QuoteShareSheet> {
                       paragraphs: widget.paragraphs,
                       title: widget.title,
                       author: widget.author,
-                      page: widget.page,
+                      place: widget.place,
+                      note: widget.note,
                       font: widget.font,
                       style: _style,
                     ),

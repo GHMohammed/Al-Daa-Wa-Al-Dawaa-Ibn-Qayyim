@@ -74,7 +74,7 @@ void main() {
                 paragraphs: [for (final t in texts) runsOf(t)],
                 title: book.title,
                 author: 'ابن قيم الجوزية',
-                page: 9,
+                place: 'ص 9',
                 font: font,
                 style: design,
               ),
@@ -112,6 +112,68 @@ void main() {
       );
       expect(find.text(first, findRichText: true), findsOneWidget);
       expect(find.text(second, findRichText: true), findsOneWidget);
+    });
+  });
+
+  group('note card', () {
+    testWidgets('shows the quote, then the note under a label', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SingleChildScrollView(
+              child: QuoteCard(
+                paragraphs: [quoteRuns('الدعاء دواء', 0, 11).runs],
+                note: 'فائدة مكتوبة',
+                title: 'الداء والدواء',
+                author: 'ابن قيم الجوزية',
+                place: 'ص 10',
+                font: ReaderFont.scheherazade,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('فائدتي'), findsOneWidget);
+      expect(find.text('فائدة مكتوبة'), findsOneWidget);
+      expect(find.text('ص 10'), findsOneWidget);
+    });
+
+    testWidgets('a lesson note alone fits the card', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SingleChildScrollView(
+              child: QuoteCard(
+                paragraphs: const [],
+                note: List.filled(80, 'كلمة').join(' '),
+                title: 'الداء والدواء',
+                author: 'الشيخ عبد الرزاق بن عبد المحسن البدر',
+                place: 'الدرس 4',
+                font: ReaderFont.amiri,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(QuoteCard)).width, QuoteCard.width);
+    });
+
+    test('the caption puts the note first and quotes the excerpt', () {
+      final runs = [quoteRuns('الدعاء دواء', 0, 11).runs];
+      expect(
+        quoteCaption(runs, note: ' فائدتي ', source: 'الكتاب، ص 10'),
+        'فائدتي\n\n«الدعاء دواء»\n\n— الكتاب، ص 10',
+      );
+      expect(
+        quoteCaption(runs, source: 'الكتاب'),
+        'الدعاء دواء\n\n— الكتاب',
+      );
+      expect(
+        quoteCaption(const [], note: 'وحدها', source: 'الدرس 4'),
+        'وحدها\n\n— الدرس 4',
+      );
     });
   });
 }
