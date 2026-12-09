@@ -63,9 +63,10 @@ void main() {
     Future<Size> render(
       WidgetTester tester,
       List<String> texts,
-      QuoteCardStyle design,
-      ReaderFont font,
-    ) async {
+      QuoteCardStyle style,
+      ReaderFont font, {
+      QuoteCardDesign design = QuoteCardDesign.frame,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -76,7 +77,8 @@ void main() {
                 author: 'ابن قيم الجوزية',
                 place: 'ص 9',
                 font: font,
-                style: design,
+                style: style,
+                design: design,
               ),
             ),
           ),
@@ -91,12 +93,15 @@ void main() {
       final paragraphs = book.sections.expand((s) => s.paragraphs).toList();
       final short = paragraphs.firstWhere((p) => p.length < 80);
       final long = paragraphs.firstWhere((p) => p.length > 1200);
-      for (final design in QuoteCardStyle.values) {
-        for (final font in ReaderFont.values) {
-          final s = await render(tester, [short], design, font);
-          expect(s.width, QuoteCard.width);
-          final l = await render(tester, [long], design, font);
-          expect(l.height, greaterThan(s.height));
+      for (final design in QuoteCardDesign.values) {
+        for (final style in QuoteCardStyle.values) {
+          for (final font in ReaderFont.values) {
+            final s =
+                await render(tester, [short], style, font, design: design);
+            expect(s.width, QuoteCard.width);
+            final l = await render(tester, [long], style, font, design: design);
+            expect(l.height, greaterThan(s.height));
+          }
         }
       }
     });
@@ -136,7 +141,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('فائدتي'), findsOneWidget);
       expect(find.text('فائدة مكتوبة'), findsOneWidget);
-      expect(find.text('ص 10'), findsOneWidget);
+      expect(find.textContaining('ص 10'), findsOneWidget);
     });
 
     testWidgets('a lesson note alone fits the card', (tester) async {
@@ -175,5 +180,11 @@ void main() {
         'وحدها\n\n— الدرس 4',
       );
     });
+  });
+
+  test('the suggested template follows the length of the text', () {
+    expect(QuoteCardDesign.suggestFor(80), QuoteCardDesign.arch);
+    expect(QuoteCardDesign.suggestFor(300), QuoteCardDesign.frame);
+    expect(QuoteCardDesign.suggestFor(900), QuoteCardDesign.ink);
   });
 }
