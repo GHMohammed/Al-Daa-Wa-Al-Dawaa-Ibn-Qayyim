@@ -6,7 +6,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// زر تحميل الدرس مع شريط تقدم
+/// زر تحميل الدرس، وأثناء التحميل عدّاد بالنسبة المئوية داخل حلقة
 class DownloadButton extends ConsumerWidget {
   const DownloadButton({
     super.key,
@@ -36,19 +36,9 @@ class DownloadButton extends ConsumerWidget {
     }
 
     if (status == DownloadStatus.downloading) {
-      return SizedBox(
-        width: compact ? 28 : 80,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            LinearProgressIndicator(value: progress),
-            if (!compact)
-              Text(
-                '${(progress * 100).toStringAsFixed(0)}%',
-                style: const TextStyle(fontSize: 10),
-              ),
-          ],
-        ),
+      return DownloadProgressRing(
+        progress: progress,
+        onCancel: () => _cancel(context, ref),
       );
     }
 
@@ -74,6 +64,11 @@ class DownloadButton extends ConsumerWidget {
     try {
       await ref.read(downloadStatusProvider.notifier).downloadLesson(lesson);
       if (!context.mounted) return;
+      // أُوقف قبل اكتماله: لا رسالة حفظ
+      if (ref.read(downloadStatusProvider)[lesson.id] !=
+          DownloadStatus.downloaded) {
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم حفظ الدرس للاستماع بدون إنترنت')),
       );
@@ -101,6 +96,14 @@ class DownloadButton extends ConsumerWidget {
     }
   }
 
+  Future<void> _cancel(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await ref.read(downloadStatusProvider.notifier).cancelDownload(lesson.id);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('أُوقف التحميل')));
+  }
+
   Future<void> _openInBrowser(BuildContext context) async {
     final opened = await DownloadManager.instance.openInBrowser(lesson.fileUrl);
     if (!context.mounted) return;
@@ -109,5 +112,68 @@ class DownloadButton extends ConsumerWidget {
         const SnackBar(content: Text('تعذّر فتح المتصفح')),
       );
     }
+  }
+}
+
+/// حلقة التحميل وفي وسطها النسبة المئوية. الضغط عليها يوقف التحميل.
+/// قبل أن يُعرف حجم الملف تدور الحلقة بلا نسبة
+class DownloadProgressRing extends StatelessWidget {
+  const DownloadProgressRing({
+    super.key,
+    required this.progress,
+    required this.onCancel,
+  });
+
+  /// من 0 إلى 1
+  final double progress;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final known = progress > 0;
+    final percent = (progress * 100).clamp(0, 100).floor();
+    return Tooltip(
+      message: 'إيقاف التحميل',
+      child: Semantics(
+        label: known ? 'جارٍ التحميل $percent بالمئة' : 'جارٍ التحميل',
+        button: true,
+        child: InkResponse(
+          onTap: onCancel,
+          radius: 24,
+          child: SizedBox.square(
+            dimension: 44,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.square(
+                  dimension: 38,
+                  child: CircularProgressIndicator(
+                    value: known ? progress.clamp(0.0, 1.0) : null,
+                    strokeWidth: 2.5,
+                    backgroundColor: colors.ringTrack,
+                    color: colors.brand,
+                    strokeCap: StrokeCap.round,
+                  ),
+                ),
+                if (known)
+                  Text(
+                    '$percent%',
+                    // «45%» لا «%45» في سياق عربي
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                      fontSize: percent == 100 ? 9.5 : 11,
+                      fontWeight: AppTypography.bold,
+                      color: colors.brand,
+                      height: 1,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

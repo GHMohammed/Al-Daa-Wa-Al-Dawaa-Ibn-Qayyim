@@ -53,6 +53,9 @@ class DownloadNotifier extends StateNotifier<Map<int, DownloadStatus>> {
       );
       setStatus(lesson.id, DownloadStatus.downloaded);
       _ref.invalidate(storageUsedProvider);
+    } on DownloadCancelledException {
+      // أوقفه المستخدم: لا خطأ يُعرض، ويعود الزر كما كان
+      setStatus(lesson.id, DownloadStatus.notDownloaded);
     } catch (e, st) {
       debugPrint('[DL] ❌ downloadLesson failed: $e\n$st');
       setStatus(lesson.id, DownloadStatus.error);
