@@ -39,7 +39,8 @@ abstract final class BackupService {
     'reader_colors',
   ];
 
-  /// موضع القراءة يُستعاد فقط إن لم يكن للمستخدم موضع؛ والبقية لا تُستعاد
+  /// موضع القراءة يُستعاد إن لم يكن للمستخدم موضع أو كان موضع النسخة أبعد؛
+  /// والبقية لا تُستعاد
   static const _readingPositionKey = 'reading_position';
   static const _readingTextVersionKey = 'reading_text_version';
 
@@ -200,16 +201,25 @@ abstract final class BackupService {
 
       final position = preview.data.prefs[_readingPositionKey];
       final prefs = await SharedPreferences.getInstance();
-      if (position is List && !prefs.containsKey(_readingPositionKey)) {
-        await prefs.setStringList(
-          _readingPositionKey,
-          position.map((e) => '$e').toList(),
-        );
+      if (position is List) {
         // نسخة من إصدار سابق لا تحمل إصدار النص: موضعها على النص الأول،
         // فيُحوَّل عند قراءته (ReadingPositionNotifier)
         final version = preview.data.prefs[_readingTextVersionKey];
-        await prefs.setInt(
-            _readingTextVersionKey, version is int ? version : 1);
+        final incomingVersion = version is int ? version : 1;
+        List<int>? ints(List<Object?>? list) =>
+            list?.map((e) => int.tryParse('$e') ?? 0).toList();
+        if (shouldRestoreReadingPosition(
+          local: ints(prefs.getStringList(_readingPositionKey)),
+          localVersion: prefs.getInt(_readingTextVersionKey) ?? 1,
+          incoming: ints(position)!,
+          incomingVersion: incomingVersion,
+        )) {
+          await prefs.setStringList(
+            _readingPositionKey,
+            position.map((e) => '$e').toList(),
+          );
+          await prefs.setInt(_readingTextVersionKey, incomingVersion);
+        }
       }
       return result;
     } catch (_) {

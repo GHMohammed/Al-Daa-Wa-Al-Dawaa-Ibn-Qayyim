@@ -192,6 +192,27 @@ bool sameProgress(ProgressModel a, ProgressModel b) =>
 int mergeListeningDay(int? local, int incoming) =>
     math.max(local ?? 0, incoming);
 
+/// هل يحلّ موضع القراءة في النسخة محلّ موضع الهاتف؟ نعم إن لم يكن على
+/// الهاتف موضع، أو كان الموضعان على نص الكتاب نفسه والنسخة أبعد فيه — فمن
+/// فتح الكتاب في التطبيق قبل الاستعادة لا يبقى عند أوله. موضعان على إصدارين
+/// مختلفين من النص لا يُقارنان، فيبقى موضع الهاتف.
+/// كل موضع [فصل، فقرة، حرف] (الحرف قد يغيب)
+bool shouldRestoreReadingPosition({
+  required List<int>? local,
+  required int localVersion,
+  required List<int> incoming,
+  required int incomingVersion,
+}) {
+  if (incoming.length < 2) return false;
+  if (local == null || local.length < 2) return true;
+  if (localVersion != incomingVersion) return false;
+  int at(List<int> pos, int i) => i < pos.length ? pos[i] : 0;
+  for (var i = 0; i < 3; i++) {
+    if (at(incoming, i) != at(local, i)) return at(incoming, i) > at(local, i);
+  }
+  return false;
+}
+
 /// علامة أو ملاحظة هي نفسها إن اتفقت في الدرس والموضع ووقت الإنشاء
 String annotationKey(int lessonId, int position, DateTime createdAt) =>
     '$lessonId|$position|${createdAt.microsecondsSinceEpoch}';
