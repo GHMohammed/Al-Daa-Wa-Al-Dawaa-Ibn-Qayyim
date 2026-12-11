@@ -1,11 +1,14 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/paragraph_runs.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
+import 'package:al_daa_wal_dawaa/domain/notebook.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/voice_recorder_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -159,11 +162,57 @@ Future<void> _stopVoice(WidgetRef ref, List<String> paths) async {
   }
 }
 
+/// يشارك الملاحظة المكتوبة صورةً، ومعها الجملة التي علّمها من الكتاب
+Future<void> shareReadingMarkNote(
+  BuildContext context,
+  WidgetRef ref,
+  ReadingMark mark,
+) async {
+  final note = mark.note;
+  if (note == null) return;
+  final font = ref.read(readerSettingsProvider).font;
+  final book = ref.read(readerIndexProvider).valueOrNull?.book;
+  final section = book != null && mark.section < book.sections.length
+      ? book.sections[mark.section]
+      : null;
+  final excerpt = section != null && mark.paragraph < section.paragraphs.length
+      ? markExcerpt(
+          section.paragraphs[mark.paragraph], mark.offset, mark.length)
+      : mark.word;
+  final paragraphs = [quoteRuns(excerpt, 0, excerpt.length).runs];
+  final page = section?.pageAt(mark.paragraph, mark.offset);
+  final title = book?.title ?? 'الداء والدواء';
+  // بلا سنتي الميلاد والوفاة
+  final author = (book?.author ?? 'ابن قيم الجوزية')
+      .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+      .trim();
+  await showQuoteShareSheet(
+    context,
+    paragraphs: paragraphs,
+    note: note,
+    title: title,
+    author: author,
+    place: page == null ? '' : 'ص $page',
+    caption: quoteCaption(
+      paragraphs,
+      note: note,
+      source: [
+        '$title لـ$author',
+        if (section != null) section.title,
+        if (page != null) 'ص $page',
+      ].join('، '),
+    ),
+    fileTag: 'note_${mark.id ?? 0}',
+    font: font,
+  );
+}
+
 /// ما يمكن فعله بعلامة في الكتاب — في القارئ وفي «علاماتي»
 enum ReadingMarkAction {
   rename,
   writeNote,
   recordNote,
+  shareNote,
   deleteNote,
   delete;
 
@@ -171,6 +220,7 @@ enum ReadingMarkAction {
         rename,
         writeNote,
         recordNote,
+        if (mark.note != null) shareNote,
         if (mark.note != null) deleteNote,
         delete,
       ];
@@ -180,6 +230,7 @@ enum ReadingMarkAction {
         writeNote => mark.note == null ? 'كتابة ملاحظة' : 'تعديل الملاحظة',
         recordNote =>
           mark.voiceNotes.isEmpty ? 'تسجيل ملاحظة صوتية' : 'إضافة ملاحظة صوتية',
+        shareNote => 'مشاركة الملاحظة كصورة',
         deleteNote => 'حذف الملاحظة المكتوبة',
         delete => 'حذف العلامة',
       };
@@ -188,6 +239,7 @@ enum ReadingMarkAction {
         rename => Icons.label_outline_rounded,
         writeNote => Icons.edit_note_rounded,
         recordNote => Icons.mic_none_rounded,
+        shareNote => Icons.image_outlined,
         deleteNote => Icons.backspace_outlined,
         delete => Icons.delete_outline_rounded,
       };
@@ -197,6 +249,7 @@ enum ReadingMarkAction {
         rename => showReadingMarkNameDialog(context, ref, mark),
         writeNote => showReadingMarkNoteEditor(context, ref, mark),
         recordNote => showBookVoiceRecorder(context, ref, mark),
+        shareNote => shareReadingMarkNote(context, ref, mark),
         deleteNote => deleteReadingMarkTextWithUndo(context, ref, mark),
         delete => deleteReadingMarkWithUndo(context, ref, mark),
       };

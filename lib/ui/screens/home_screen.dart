@@ -2,10 +2,12 @@ import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/core/utils/arabic_text.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/home_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/islamic_pattern.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/lesson_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
@@ -15,7 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// الشاشة الرئيسية — الإنجاز، «أكمل الاستماع»، وقائمة الدروس
+/// الشاشة الرئيسية — الإنجاز، «أكمل الاستماع» و«أكمل القراءة»، وقائمة الدروس
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -35,6 +37,7 @@ class HomeScreen extends ConsumerWidget {
                   slivers: [
                     const SliverToBoxAdapter(child: _Header()),
                     const SliverToBoxAdapter(child: _ContinueCard()),
+                    const SliverToBoxAdapter(child: _ContinueReadingRow()),
                     const SliverToBoxAdapter(child: _LessonsHeader()),
                     ...lessonsAsync.when(
                       loading: () => const [
@@ -284,6 +287,98 @@ class _ContinueCard extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «أكمل القراءة» — سطر صغير تحت بطاقة الاستماع يعود إلى موضع القراءة.
+/// يظهر بعد أن يبدأ القارئ الكتاب فقط
+class _ContinueReadingRow extends ConsumerWidget {
+  const _ContinueReadingRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pos = ref.watch(readingPositionProvider);
+    final index = ref.watch(readerIndexProvider).valueOrNull;
+    if (pos == null || index == null) return const SizedBox.shrink();
+    final sections = index.book.sections;
+    if (pos.section >= sections.length) return const SizedBox.shrink();
+
+    final colors = context.colors;
+    final text = Theme.of(context).textTheme;
+    final section = sections[pos.section];
+    final percent = (index.progressOf(pos) * 100).round();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.xs,
+        AppSpacing.md,
+        AppSpacing.xxs,
+      ),
+      child: Material(
+        color: colors.accentContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openReader(context, pos, resume: true),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              AppSpacing.sm,
+              AppSpacing.sm,
+              AppSpacing.xs,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: colors.gold,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    color: colors.onGold,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'أكمل القراءة، ص ${section.pageAt(pos.paragraph, pos.offset)}',
+                        style:
+                            text.labelMedium?.copyWith(color: colors.textMuted),
+                      ),
+                      Text(
+                        section.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  '$percent%',
+                  textDirection: TextDirection.ltr,
+                  style: text.labelMedium?.copyWith(color: colors.goldInk),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: colors.textMuted,
+                  semanticLabel: 'افتح الكتاب',
+                ),
+              ],
+            ),
           ),
         ),
       ),

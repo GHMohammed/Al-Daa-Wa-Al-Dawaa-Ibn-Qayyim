@@ -63,9 +63,10 @@ void main() {
     Future<Size> render(
       WidgetTester tester,
       List<String> texts,
-      QuoteCardStyle design,
-      ReaderFont font,
-    ) async {
+      QuoteCardStyle style,
+      ReaderFont font, {
+      QuoteCardDesign design = QuoteCardDesign.frame,
+    }) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -74,9 +75,10 @@ void main() {
                 paragraphs: [for (final t in texts) runsOf(t)],
                 title: book.title,
                 author: 'ابن قيم الجوزية',
-                page: 9,
+                place: 'ص 9',
                 font: font,
-                style: design,
+                style: style,
+                design: design,
               ),
             ),
           ),
@@ -91,12 +93,15 @@ void main() {
       final paragraphs = book.sections.expand((s) => s.paragraphs).toList();
       final short = paragraphs.firstWhere((p) => p.length < 80);
       final long = paragraphs.firstWhere((p) => p.length > 1200);
-      for (final design in QuoteCardStyle.values) {
-        for (final font in ReaderFont.values) {
-          final s = await render(tester, [short], design, font);
-          expect(s.width, QuoteCard.width);
-          final l = await render(tester, [long], design, font);
-          expect(l.height, greaterThan(s.height));
+      for (final design in QuoteCardDesign.values) {
+        for (final style in QuoteCardStyle.values) {
+          for (final font in ReaderFont.values) {
+            final s =
+                await render(tester, [short], style, font, design: design);
+            expect(s.width, QuoteCard.width);
+            final l = await render(tester, [long], style, font, design: design);
+            expect(l.height, greaterThan(s.height));
+          }
         }
       }
     });
@@ -113,5 +118,73 @@ void main() {
       expect(find.text(first, findRichText: true), findsOneWidget);
       expect(find.text(second, findRichText: true), findsOneWidget);
     });
+  });
+
+  group('note card', () {
+    testWidgets('shows the quote, then the note under a label', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SingleChildScrollView(
+              child: QuoteCard(
+                paragraphs: [quoteRuns('الدعاء دواء', 0, 11).runs],
+                note: 'فائدة مكتوبة',
+                title: 'الداء والدواء',
+                author: 'ابن قيم الجوزية',
+                place: 'ص 10',
+                font: ReaderFont.scheherazade,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('فائدتي'), findsOneWidget);
+      expect(find.text('فائدة مكتوبة'), findsOneWidget);
+      expect(find.textContaining('ص 10'), findsOneWidget);
+    });
+
+    testWidgets('a lesson note alone fits the card', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SingleChildScrollView(
+              child: QuoteCard(
+                paragraphs: const [],
+                note: List.filled(80, 'كلمة').join(' '),
+                title: 'الداء والدواء',
+                author: 'الشيخ عبد الرزاق بن عبد المحسن البدر',
+                place: 'الدرس 4',
+                font: ReaderFont.amiri,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(QuoteCard)).width, QuoteCard.width);
+    });
+
+    test('the caption puts the note first and quotes the excerpt', () {
+      final runs = [quoteRuns('الدعاء دواء', 0, 11).runs];
+      expect(
+        quoteCaption(runs, note: ' فائدتي ', source: 'الكتاب، ص 10'),
+        'فائدتي\n\n«الدعاء دواء»\n\n— الكتاب، ص 10',
+      );
+      expect(
+        quoteCaption(runs, source: 'الكتاب'),
+        'الدعاء دواء\n\n— الكتاب',
+      );
+      expect(
+        quoteCaption(const [], note: 'وحدها', source: 'الدرس 4'),
+        'وحدها\n\n— الدرس 4',
+      );
+    });
+  });
+
+  test('the suggested template follows the length of the text', () {
+    expect(QuoteCardDesign.suggestFor(80), QuoteCardDesign.arch);
+    expect(QuoteCardDesign.suggestFor(300), QuoteCardDesign.frame);
+    expect(QuoteCardDesign.suggestFor(900), QuoteCardDesign.ink);
   });
 }

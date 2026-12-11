@@ -1205,7 +1205,7 @@ class _TrashCard extends ConsumerWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_left_rounded, color: muted),
+            Icon(Icons.chevron_right_rounded, color: muted),
           ],
         ),
       ),
