@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/notebook_page.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 
 /// نوع ما حُذف
@@ -19,6 +20,9 @@ enum TrashKind {
 
   /// تسجيل واحد على علامة في الكتاب
   bookMarkVoice,
+
+  /// صفحة حرّة في «دفتري»
+  notebookPage,
 }
 
 /// عنصر في سلة المحذوفات: نسخة مما حُذف كما كان، تكفي لاسترجاعه
@@ -45,6 +49,12 @@ class TrashItem {
   factory TrashItem.bookMark(ReadingMark m) => TrashItem(
         kind: TrashKind.bookMark,
         payload: m.toJson()..remove('id'),
+        deletedAt: DateTime.now(),
+      );
+
+  factory TrashItem.notebookPage(NotebookPage p) => TrashItem(
+        kind: TrashKind.notebookPage,
+        payload: p.toJson()..remove('id'),
         deletedAt: DateTime.now(),
       );
 
@@ -89,6 +99,7 @@ class TrashItem {
 
   BookmarkModel get bookmark => BookmarkModel.fromJson(payload);
   NoteModel get note => NoteModel.fromJson(payload);
+  NotebookPage get page => NotebookPage.fromJson(payload);
 
   /// العلامة في الكتاب: كلها، أو التي كانت عليها الملاحظة أو التسجيل
   ReadingMark get mark => ReadingMark.fromJson(
@@ -127,7 +138,14 @@ class TrashItem {
         TrashKind.bookMark => mark.label ?? '«${mark.word}»',
         TrashKind.bookMarkNote => payload['note'] as String,
         TrashKind.bookMarkVoice => 'ملاحظة صوتية',
+        TrashKind.notebookPage => _pageTitle,
       };
+
+  String get _pageTitle {
+    final p = page;
+    final title = p.title?.trim() ?? '';
+    return title.isNotEmpty ? title : p.body.trim();
+  }
 
   /// ما كان العنصر وأين
   String get place => switch (kind) {
@@ -136,5 +154,6 @@ class TrashItem {
         TrashKind.bookMark => 'علامة في الكتاب',
         TrashKind.bookMarkNote => 'ملاحظة على «${mark.word}»',
         TrashKind.bookMarkVoice => 'تسجيل على «${mark.word}»',
+        TrashKind.notebookPage => 'صفحة في الدفتر',
       };
 }

@@ -14,6 +14,7 @@ import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/islamic_pattern.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/lesson_card.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/voice_recorder_sheet.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -209,13 +210,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 }
 
-class _TopBar extends StatelessWidget {
+class _TopBar extends ConsumerWidget {
   const _TopBar({required this.lessonId});
 
   final int lessonId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
@@ -236,6 +237,22 @@ class _TopBar extends StatelessWidget {
                   .labelMedium
                   ?.copyWith(color: colors.textMuted),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_note_rounded),
+            color: colors.textMuted,
+            tooltip: 'اكتب في دفتري',
+            // صفحة مربوطة بهذا الدرس وبالدقيقة التي وصلها الاستماع
+            onPressed: () {
+              final player = ref.read(playerProvider);
+              openNotebookPage(
+                context,
+                lessonId: lessonId,
+                lessonPosition: player.currentLesson?.id == lessonId
+                    ? player.position.inSeconds
+                    : null,
+              );
+            },
           ),
           const _SleepTimerButton(),
           IconButton(
