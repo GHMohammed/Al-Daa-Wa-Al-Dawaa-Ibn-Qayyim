@@ -138,6 +138,7 @@ class _TrashTile extends ConsumerWidget {
         TrashKind.bookMark => Icons.menu_book_rounded,
         TrashKind.bookMarkNote => Icons.edit_note_rounded,
         TrashKind.bookMarkVoice => Icons.mic_rounded,
+        TrashKind.notebookPage => Icons.auto_stories_outlined,
       };
 
   @override

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/notebook_page.dart';
 import 'package:al_daa_wal_dawaa/data/models/progress_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 
@@ -98,6 +99,7 @@ class BackupData {
     this.bookmarks = const [],
     this.notes = const [],
     this.readingMarks = const [],
+    this.pages = const [],
     this.prefs = const {},
   });
 
@@ -108,6 +110,9 @@ class BackupData {
 
   /// علامات الكتاب (إضافة لاحقة؛ النسخ الأقدم بلا هذا المفتاح)
   final List<ReadingMark> readingMarks;
+
+  /// صفحات «دفتري» (إضافة لاحقة؛ النسخ الأقدم بلا هذا المفتاح)
+  final List<NotebookPage> pages;
 
   /// إعدادات SharedPreferences المختارة (انظر BackupService)
   final Map<String, Object> prefs;
@@ -123,6 +128,7 @@ class BackupData {
         'reading_marks': [
           for (final m in readingMarks) m.toJson()..remove('id'),
         ],
+        'notebook_pages': [for (final p in pages) p.toJson()..remove('id')],
         'prefs': prefs,
       });
 
@@ -137,6 +143,7 @@ class BackupData {
       bookmarks: rows('bookmarks').map(BookmarkModel.fromJson).toList(),
       notes: rows('notes').map(NoteModel.fromJson).toList(),
       readingMarks: rows('reading_marks').map(ReadingMark.fromJson).toList(),
+      pages: rows('notebook_pages').map(NotebookPage.fromJson).toList(),
       prefs: (json['prefs'] as Map<String, dynamic>? ?? {})
           .map((key, value) => MapEntry(key, value as Object)),
     );
@@ -151,6 +158,7 @@ class BackupMergeResult {
     this.bookmarksAdded = 0,
     this.notesAdded = 0,
     this.readingMarksAdded = 0,
+    this.pagesAdded = 0,
   });
 
   final int progressUpdated;
@@ -158,13 +166,15 @@ class BackupMergeResult {
   final int bookmarksAdded;
   final int notesAdded;
   final int readingMarksAdded;
+  final int pagesAdded;
 
   bool get isEmpty =>
       progressUpdated == 0 &&
       daysUpdated == 0 &&
       bookmarksAdded == 0 &&
       notesAdded == 0 &&
-      readingMarksAdded == 0;
+      readingMarksAdded == 0 &&
+      pagesAdded == 0;
 }
 
 // ── قواعد الدمج: لا يُحذف شيء، وتكرار الاستيراد لا يكرر شيئاً ─────────

@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/local/voice_note_storage.dart';
 import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/notebook_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,6 +73,8 @@ class TrashNotifier extends StateNotifier<List<TrashItem>> {
         await marks.restoreOrMerge(
           item.mark.copyWith(voiceNotes: [item.payload['path'] as String]),
         );
+      case TrashKind.notebookPage:
+        await _ref.read(notebookProvider.notifier).restore(item.page);
     }
     await _drop(item);
   }

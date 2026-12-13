@@ -1008,6 +1008,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
       if (r.notesAdded > 0) _count(r.notesAdded, _noteForms),
       if (r.readingMarksAdded > 0)
         _count(r.readingMarksAdded, _readingMarkForms),
+      if (r.pagesAdded > 0) _count(r.pagesAdded, _pageForms),
       if (r.daysUpdated > 0)
         'سجل ${_count(r.daysUpdated, const [
               '',
@@ -1019,6 +1020,14 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
     ];
     return 'تمت الاستعادة: ${parts.join('، ')}';
   }
+
+  static const _pageForms = [
+    'لا صفحات في الدفتر',
+    'صفحة واحدة في الدفتر',
+    'صفحتان في الدفتر',
+    'صفحات في الدفتر',
+    'صفحة في الدفتر',
+  ];
 
   static const _readingMarkForms = [
     'لا علامات في الكتاب',
