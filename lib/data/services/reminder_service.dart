@@ -26,6 +26,10 @@ class ReminderService {
   static const _firstId = 7100;
   static const _maxCount = 8;
 
+  /// أرقام إشعارات «فائدة يومية»: أسبوعان مقدماً
+  static const _firstWirdId = 7200;
+  static const _maxWird = 14;
+
   bool get _supported => !kIsWeb && Platform.isAndroid;
 
   /// يهيّئ الإشعارات. [onOpen] يُستدعى بصفحة الإشعار الذي ضغطه المستخدم،
@@ -93,23 +97,59 @@ class ReminderService {
   }
 
   /// يستبدل التذكيرات المجدولة بما في [plan]
-  Future<void> apply(ReminderPlan plan) {
+  Future<void> apply(ReminderPlan plan) => _enqueue(
+        plan,
+        firstId: _firstId,
+        maxCount: _maxCount,
+        channel: (
+          'daily_reminder',
+          'التذكير اليومي',
+          'تذكير بموعد الاستماع إن لم تستمع في يومك',
+        ),
+      );
+
+  /// يستبدل إشعارات «فائدة يومية» المجدولة بما في [plan]
+  Future<void> applyWird(ReminderPlan plan) => _enqueue(
+        plan,
+        firstId: _firstWirdId,
+        maxCount: _maxWird,
+        channel: (
+          'daily_wird',
+          'فائدة يومية',
+          'فائدة قصيرة من الكتاب كل يوم',
+        ),
+      );
+
+  Future<void> _enqueue(
+    ReminderPlan plan, {
+    required int firstId,
+    required int maxCount,
+    required (String, String, String) channel,
+  }) {
     if (!_supported) return Future.value();
-    return _queue = _queue.then((_) => _apply(plan)).catchError((_) {});
+    return _queue = _queue
+        .then((_) => _apply(plan, firstId, maxCount, channel))
+        .catchError((_) {});
   }
 
-  Future<void> _apply(ReminderPlan plan) async {
+  Future<void> _apply(
+    ReminderPlan plan,
+    int firstId,
+    int maxCount,
+    (String, String, String) channel,
+  ) async {
     await _ready;
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
     // بلا إذن المنبّه الدقيق يُجدول تقريبياً: قد يتأخر حتى ساعة
     final exact = await android?.canScheduleExactNotifications() ?? false;
-    for (var i = 0; i < _maxCount; i++) {
-      await _plugin.cancel(id: _firstId + i);
+    for (var i = 0; i < maxCount; i++) {
+      await _plugin.cancel(id: firstId + i);
     }
-    for (final (i, r) in plan.reminders.take(_maxCount).indexed) {
+    final (channelId, channelName, channelDescription) = channel;
+    for (final (i, r) in plan.reminders.take(maxCount).indexed) {
       await _plugin.zonedSchedule(
-        id: _firstId + i,
+        id: firstId + i,
         scheduledDate: _when(r.at),
         title: r.title,
         body: r.body,
@@ -119,9 +159,9 @@ class ReminderService {
             : AndroidScheduleMode.inexactAllowWhileIdle,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            'daily_reminder',
-            'التذكير اليومي',
-            channelDescription: 'تذكير بموعد الاستماع إن لم تستمع في يومك',
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
             styleInformation: BigTextStyleInformation(r.body),
           ),
         ),

@@ -16,12 +16,14 @@ void openReader(
   BookPosition pos, {
   bool resume = false,
   int length = 0,
+  bool keepPosition = false,
 }) =>
     context.push(
       '/book/read?s=${pos.section}&p=${pos.paragraph}'
       '${pos.offset > 0 ? '&o=${pos.offset}' : ''}'
       '${resume ? '&r=1' : ''}'
-      '${length > 0 ? '&l=$length' : ''}',
+      '${length > 0 ? '&l=$length' : ''}'
+      '${keepPosition ? '&k=1' : ''}',
     );
 
 /// تبويب «الكتاب»: أكمل القراءة + الفهرس

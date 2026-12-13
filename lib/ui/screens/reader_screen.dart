@@ -167,9 +167,17 @@ class ReaderScreen extends ConsumerWidget {
     required this.initial,
     this.resume = false,
     this.highlight = 0,
+    this.passage = false,
+    this.keepPosition = false,
   });
 
   final BookPosition initial;
+
+  /// فُتح من «فائدة يومية»: تُميَّز الفقرة كلها ثلاث ثوانٍ
+  final bool passage;
+
+  /// لا يُحفظ موضع القراءة حتى يلمس القارئ النص أو يتنقل بنفسه
+  final bool keepPosition;
 
   /// عودة إلى حيث توقف القارئ: نُظهر له الكلمة ونخبره
   final bool resume;
@@ -192,6 +200,8 @@ class ReaderScreen extends ConsumerWidget {
         initial: initial,
         resume: resume,
         highlight: highlight,
+        passage: passage,
+        keepPosition: keepPosition,
       ),
     );
   }
@@ -203,12 +213,16 @@ class _Reader extends ConsumerStatefulWidget {
     required this.initial,
     this.resume = false,
     this.highlight = 0,
+    this.passage = false,
+    this.keepPosition = false,
   });
 
   final ReaderIndex index;
   final BookPosition initial;
   final bool resume;
   final int highlight;
+  final bool passage;
+  final bool keepPosition;
 
   @override
   ConsumerState<_Reader> createState() => _ReaderState();
@@ -242,6 +256,12 @@ class _ReaderState extends ConsumerState<_Reader> {
   /// الموضع عند الإغلاق؛ يُحسب في deactivate والنص ما زال معروضاً
   BookPosition? _closing;
 
+  /// تصفّح القارئ بنفسه (لمس النص أو الفهرس). مع keepPosition لا يُحفظ
+  /// الموضع قبله، فالفتح للاطلاع لا يغيّر «أكمل القراءة»
+  bool _touched = false;
+
+  bool get _mayKeep => !widget.keepPosition || _touched;
+
   /// الأصابع على النص الآن — بإصبعين يتغيّر حجم الخط
   final _pointers = <int, Offset>{};
 
@@ -254,6 +274,7 @@ class _ReaderState extends ConsumerState<_Reader> {
   }
 
   void _pointerDown(PointerDownEvent e) {
+    _touched = true;
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 2) {
       // التمرير يتوقف أثناء القرص حتى لا تتحرك الصفحة مع الأصابع
@@ -292,7 +313,19 @@ class _ReaderState extends ConsumerState<_Reader> {
     _position = ref.read(readingPositionProvider.notifier);
     _positions.itemPositions.addListener(_onScroll);
     // العودة إلى موضع القراءة تُظهر الكلمة حتى لو كانت أول الفقرة
-    if (widget.resume || widget.initial.offset > 0 || widget.highlight > 0) {
+    if (widget.passage) {
+      // الفقرة كلها، فيعرف القارئ مكان الفائدة
+      final item = widget.index.items[widget.index.indexOf(widget.initial)];
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _revealWord(
+          widget.initial,
+          length: item.text.length,
+          flashFor: const Duration(seconds: 3),
+        ),
+      );
+    } else if (widget.resume ||
+        widget.initial.offset > 0 ||
+        widget.highlight > 0) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _revealWord(
           widget.initial,
@@ -314,9 +347,12 @@ class _ReaderState extends ConsumerState<_Reader> {
     _saveDebounce = Timer(const Duration(milliseconds: 600), _save);
   }
 
-  void _save() => _position.save(_currentPosition());
+  void _save() {
+    if (_mayKeep) _position.save(_currentPosition());
+  }
 
   void _jumpTo(int itemIndex) {
+    _touched = true;
     _scroll.jumpTo(index: itemIndex);
     _top.value = itemIndex;
     _position.save(widget.index.positionAt(itemIndex));
@@ -381,6 +417,7 @@ class _ReaderState extends ConsumerState<_Reader> {
     BookPosition pos, {
     int length = 0,
     bool announce = false,
+    Duration flashFor = const Duration(seconds: 4),
     int attempt = 0,
   }) {
     if (!mounted) return;
@@ -412,6 +449,7 @@ class _ReaderState extends ConsumerState<_Reader> {
             pos,
             length: length,
             announce: announce,
+            flashFor: flashFor,
             attempt: attempt + 1,
           ),
         );
@@ -432,7 +470,7 @@ class _ReaderState extends ConsumerState<_Reader> {
         : wordAt(item.text, pos.offset);
     _flash.value = (i, start, end);
     _flashTimer?.cancel();
-    _flashTimer = Timer(const Duration(seconds: 4), () {
+    _flashTimer = Timer(flashFor, () {
       if (mounted) _flash.value = null;
     });
     if (announce) {
@@ -733,7 +771,7 @@ class _ReaderState extends ConsumerState<_Reader> {
     // تعديل حالة مزوّد أثناء إغلاق الشجرة ممنوع، فنحفظ بعد انتهاء الإطار؛
     // الموضع نفسه يُحسب الآن قبل التخلص من _top
     final last = _closing ?? widget.index.positionAt(_top.value);
-    Future.microtask(() => _position.save(last));
+    if (_mayKeep) Future.microtask(() => _position.save(last));
     _positions.itemPositions.removeListener(_onScroll);
     _top.dispose();
     _flash.dispose();

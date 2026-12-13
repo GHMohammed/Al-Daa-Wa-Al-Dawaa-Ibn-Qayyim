@@ -16,6 +16,8 @@ class AppSettings {
     this.reminder = false,
     this.reminderMinutes = 20 * 60,
     this.downloadWifiOnly = true,
+    this.wird = false,
+    this.wirdMinutes = 7 * 60,
   });
 
   /// مظهر التطبيق — الداكن افتراضياً
@@ -33,12 +35,20 @@ class AppSettings {
   /// تحميل الدروس عبر الواي فاي فقط — مفعّل افتراضياً حفاظاً على باقة الجوال
   final bool downloadWifiOnly;
 
+  /// «فائدة يومية»: مقطع قصير من الكتاب كل يوم — معطّلة حتى يفعّلها المستخدم
+  final bool wird;
+
+  /// وقتها بالدقائق من منتصف الليل — السابعة صباحاً افتراضياً
+  final int wirdMinutes;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     bool? autoplayNext,
     bool? reminder,
     int? reminderMinutes,
     bool? downloadWifiOnly,
+    bool? wird,
+    int? wirdMinutes,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -46,6 +56,8 @@ class AppSettings {
         reminder: reminder ?? this.reminder,
         reminderMinutes: reminderMinutes ?? this.reminderMinutes,
         downloadWifiOnly: downloadWifiOnly ?? this.downloadWifiOnly,
+        wird: wird ?? this.wird,
+        wirdMinutes: wirdMinutes ?? this.wirdMinutes,
       );
 }
 
@@ -66,6 +78,9 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
             reminderMinutes: _prefs.getInt(_reminderTimeKey) ??
                 const AppSettings().reminderMinutes,
             downloadWifiOnly: _prefs.getBool(_wifiOnlyKey) ?? true,
+            wird: _prefs.getBool(_wirdKey) ?? false,
+            wirdMinutes:
+                _prefs.getInt(_wirdTimeKey) ?? const AppSettings().wirdMinutes,
           ),
         );
 
@@ -74,6 +89,8 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   static const _reminderKey = 'daily_reminder';
   static const _reminderTimeKey = 'daily_reminder_minutes';
   static const _wifiOnlyKey = 'download_wifi_only';
+  static const _wirdKey = 'daily_wird';
+  static const _wirdTimeKey = 'daily_wird_minutes';
 
   final SharedPreferences _prefs;
 
@@ -100,5 +117,15 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setDownloadWifiOnly(bool value) async {
     state = state.copyWith(downloadWifiOnly: value);
     await _prefs.setBool(_wifiOnlyKey, value);
+  }
+
+  Future<void> setWird(bool value) async {
+    state = state.copyWith(wird: value);
+    await _prefs.setBool(_wirdKey, value);
+  }
+
+  Future<void> setWirdMinutes(int minutes) async {
+    state = state.copyWith(wirdMinutes: minutes);
+    await _prefs.setInt(_wirdTimeKey, minutes);
   }
 }
