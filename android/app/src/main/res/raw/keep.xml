@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  audio_service يجلب أيقونات أزرار الإشعار بالاسم (getIdentifier) من Dart،
+  فلا يراها مُقلِّص الموارد في نسخة release ويحذفها. بدونها يفشل بناء حالة
+  التشغيل، فلا يظهر الإشعار ولا تدخل الخدمة المقدّمة، ويقتل النظام التطبيق
+  بعد دقائق من الخروج منه أثناء الاستماع.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*" />
