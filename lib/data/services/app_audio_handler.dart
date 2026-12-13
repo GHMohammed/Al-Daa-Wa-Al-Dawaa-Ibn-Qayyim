@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
+import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/lesson_artwork.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
@@ -15,9 +16,34 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     _positionSub = _player.positionStream.listen((_) {
       playbackState.add(_transformEvent(_player.playbackEvent));
     });
+    // قفل الواي فاي ما دام درس من الإنترنت يُشغَّل، فلا ينام والشاشة مطفأة
+    _wifiLockSub = _player.playingStream.listen((_) => _syncWifiLock());
   }
 
-  final AudioPlayer _player = AudioPlayer();
+  /// مخزن أكبر للبث: دقيقة على الأقل وحتى خمس، فلا يقطع ضعفُ الشبكة العابر
+  /// الدرسَ (خمس دقائق من هذه الملفات نحو 3.5 م.ب)
+  final AudioPlayer _player = AudioPlayer(
+    audioLoadConfiguration: const AudioLoadConfiguration(
+      androidLoadControl: AndroidLoadControl(
+        minBufferDuration: Duration(minutes: 1),
+        maxBufferDuration: Duration(minutes: 5),
+        prioritizeTimeOverSizeThresholds: true,
+      ),
+    ),
+  );
+  StreamSubscription<bool>? _wifiLockSub;
+
+  /// الدرس الحالي يُبث من الإنترنت (لا من ملف محمّل)
+  bool _streaming = false;
+  bool get isStreaming => _streaming;
+  bool _wifiLocked = false;
+
+  void _syncWifiLock() {
+    final want = _streaming && _player.playing;
+    if (want == _wifiLocked) return;
+    _wifiLocked = want;
+    unawaited(const DeviceService().setWifiLock(want));
+  }
   StreamSubscription<PlaybackEvent>? _playbackEventSub;
   StreamSubscription<Duration>? _positionSub;
   LessonModel? _currentLesson;
@@ -70,7 +96,9 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     );
     mediaItem.add(item);
 
-    final source = uri.startsWith('http')
+    _streaming = uri.startsWith('http');
+    _syncWifiLock();
+    final source = _streaming
         ? AudioSource.uri(Uri.parse(uri))
         : AudioSource.file(uri);
 
@@ -133,6 +161,8 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> stopPlayer() async {
     await _player.stop();
     _currentLesson = null;
+    _streaming = false;
+    _syncWifiLock();
   }
 
   @override
@@ -143,6 +173,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> dispose() async {
     await _playbackEventSub?.cancel();
     await _positionSub?.cancel();
+    await _wifiLockSub?.cancel();
     await _player.dispose();
   }
 }

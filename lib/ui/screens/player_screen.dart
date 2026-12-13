@@ -125,6 +125,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         playing: player.status == PlayerStatus.playing,
         loading: player.status == PlayerStatus.loading,
       ),
+      if (player.reconnecting)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xl,
+            AppSpacing.md,
+            AppSpacing.xl,
+            0,
+          ),
+          child: Text(
+            'انقطع الاتصال، تُعاد المحاولة تلقائياً…',
+            textAlign: TextAlign.center,
+            style: text.bodySmall?.copyWith(color: colors.textMuted),
+          ),
+        ),
       if (player.status == PlayerStatus.error && player.errorMessage != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(
