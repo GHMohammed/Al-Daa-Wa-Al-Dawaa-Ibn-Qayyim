@@ -15,6 +15,10 @@ class AppConstants {
   static const String updateCheckUrl =
       'https://drive.google.com/uc?export=download&id=1NPJhYIEa_tIHlPEeBguKRSFywmKKngil';
 
+  /// «فائدة يومية» موقوفة مؤقتاً: تُجمع فوائدها من مجتمع التطبيق على تيليجرام.
+  /// معطّلة تُخفي مفتاحها من الإعدادات وتلغي إشعاراتها المجدولة، والكود باقٍ
+  static const bool dailyBenefitEnabled = false;
+
   static const int totalLessons = 83;
   static const double completionThreshold = 0.9;
   static const int positionSaveIntervalSeconds = 5;

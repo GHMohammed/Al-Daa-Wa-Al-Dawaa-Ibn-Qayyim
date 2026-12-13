@@ -7,6 +7,7 @@ import 'package:al_daa_wal_dawaa/data/remote/update_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/app_audio_handler.dart';
 import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/bulk_download_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/wird.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reminder_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
@@ -71,7 +72,8 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
     WidgetsBinding.instance.addObserver(this);
     // «تحميل الكل» لم يكتمل قبل أن يُغلق التطبيق: يكمل من حيث توقف
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(ref.read(bulkDownloadProvider.notifier).resumeIfActive()),
+      (_) =>
+          unawaited(ref.read(bulkDownloadProvider.notifier).resumeIfActive()),
     );
     // بعد ثانيتين من بدء التطبيق نتحقق من وجود تحديث
     Future.delayed(const Duration(seconds: 2), _checkForUpdate);
@@ -86,6 +88,14 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
       reminderPlanProvider,
       (_, plan) {
         if (plan != null) unawaited(ReminderService.instance.apply(plan));
+      },
+      fireImmediately: true,
+    );
+    // «فائدة يومية»: تُجدول أسبوعين مقدماً، وتتجدد عند كل فتح
+    ref.listenManual<ReminderPlan?>(
+      wirdPlanProvider,
+      (_, plan) {
+        if (plan != null) unawaited(ReminderService.instance.applyWird(plan));
       },
       fireImmediately: true,
     );
@@ -107,13 +117,14 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
       // وقد يكون المستخدم سمح بالمنبّهات الدقيقة: تُعاد الجدولة بها
       final plan = ref.read(reminderPlanProvider);
       if (plan != null) unawaited(ReminderService.instance.apply(plan));
+      ref.invalidate(wirdPlanProvider);
     }
   }
 
   /// الضغط على التذكير يفتح الدرس (أو علاماتي بعد إتمام الشرح)
   void _openFromNotification(String route) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (route.startsWith('/player/')) {
+      if (route.startsWith('/player/') || route.startsWith('/book/read')) {
         AppRouter.router.push(route);
       } else {
         AppRouter.router.go(route);

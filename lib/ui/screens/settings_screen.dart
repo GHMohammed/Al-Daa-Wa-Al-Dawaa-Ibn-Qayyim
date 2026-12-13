@@ -238,13 +238,30 @@ class _PreferencesCard extends ConsumerWidget {
   const _PreferencesCard();
 
   /// التفعيل يطلب إذن الإشعارات أولاً؛ بدونه يبقى التذكير معطّلاً
-  Future<void> _setReminder(
-      BuildContext context, WidgetRef ref, bool on) async {
-    final notifier = ref.read(appSettingsProvider.notifier);
-    if (!on) return notifier.setReminder(false);
+  Future<void> _setReminder(BuildContext context, WidgetRef ref, bool on) =>
+      _setNotification(
+        context,
+        on,
+        ref.read(appSettingsProvider.notifier).setReminder,
+      );
+
+  /// «فائدة يومية»: الإذن نفسه
+  Future<void> _setWird(BuildContext context, WidgetRef ref, bool on) =>
+      _setNotification(
+        context,
+        on,
+        ref.read(appSettingsProvider.notifier).setWird,
+      );
+
+  Future<void> _setNotification(
+    BuildContext context,
+    bool on,
+    Future<void> Function(bool) set,
+  ) async {
+    if (!on) return set(false);
     final allowed = await ReminderService.instance.requestPermission();
     if (allowed) {
-      await notifier.setReminder(true);
+      await set(true);
       if (!await ReminderService.instance.canBeExact() && context.mounted) {
         await _askExact(context);
       }
@@ -286,20 +303,38 @@ class _PreferencesCard extends ConsumerWidget {
   }
 
   Future<void> _pickReminderTime(BuildContext context, WidgetRef ref) async {
-    final minutes = ref.read(appSettingsProvider).reminderMinutes;
+    final picked = await _pickTime(
+      context,
+      ref.read(appSettingsProvider).reminderMinutes,
+      'وقت التذكير',
+    );
+    if (picked == null) return;
+    await ref.read(appSettingsProvider.notifier).setReminderMinutes(picked);
+  }
+
+  Future<void> _pickWirdTime(BuildContext context, WidgetRef ref) async {
+    final picked = await _pickTime(
+      context,
+      ref.read(appSettingsProvider).wirdMinutes,
+      'وقت الفائدة اليومية',
+    );
+    if (picked == null) return;
+    await ref.read(appSettingsProvider.notifier).setWirdMinutes(picked);
+  }
+
+  /// الوقت المختار بالدقائق من منتصف الليل، أو null عند الإلغاء
+  Future<int?> _pickTime(BuildContext context, int minutes, String help) async {
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60),
-      helpText: 'وقت التذكير',
+      helpText: help,
       cancelText: 'إلغاء',
       confirmText: 'حفظ',
       hourLabelText: 'الساعة',
       minuteLabelText: 'الدقيقة',
     );
-    if (picked == null) return;
-    await ref
-        .read(appSettingsProvider.notifier)
-        .setReminderMinutes(picked.hour * 60 + picked.minute);
+    if (picked == null) return null;
+    return picked.hour * 60 + picked.minute;
   }
 
   @override
@@ -366,6 +401,36 @@ class _PreferencesCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (AppConstants.dailyBenefitEnabled) ...[
+            Divider(height: 24, color: Theme.of(context).dividerColor),
+            Row(
+              children: [
+                const _IconBox(icon: Icons.local_florist_outlined, size: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('فائدة يومية', style: TextStyle(fontSize: 14)),
+                      Text(
+                        'فائدة قصيرة من الكتاب كل يوم',
+                        style: TextStyle(fontSize: 12, color: mutedColor),
+                      ),
+                    ],
+                  ),
+                ),
+                if (settings.wird)
+                  TextButton(
+                    onPressed: () => _pickWirdTime(context, ref),
+                    child: Text(reminderTimeLabel(settings.wirdMinutes)),
+                  ),
+                Switch(
+                  value: settings.wird,
+                  onChanged: (on) => _setWird(context, ref, on),
+                ),
+              ],
+            ),
+          ],
           Divider(height: 24, color: Theme.of(context).dividerColor),
           const Row(
             children: [
