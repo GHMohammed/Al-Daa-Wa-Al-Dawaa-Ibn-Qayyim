@@ -15,6 +15,7 @@ class AppSettings {
     this.autoplayNext = true,
     this.reminder = false,
     this.reminderMinutes = 20 * 60,
+    this.downloadWifiOnly = true,
   });
 
   /// مظهر التطبيق — الداكن افتراضياً
@@ -29,17 +30,22 @@ class AppSettings {
   /// وقت التذكير بالدقائق من منتصف الليل — الثامنة مساءً افتراضياً
   final int reminderMinutes;
 
+  /// تحميل الدروس عبر الواي فاي فقط — مفعّل افتراضياً حفاظاً على باقة الجوال
+  final bool downloadWifiOnly;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     bool? autoplayNext,
     bool? reminder,
     int? reminderMinutes,
+    bool? downloadWifiOnly,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
         autoplayNext: autoplayNext ?? this.autoplayNext,
         reminder: reminder ?? this.reminder,
         reminderMinutes: reminderMinutes ?? this.reminderMinutes,
+        downloadWifiOnly: downloadWifiOnly ?? this.downloadWifiOnly,
       );
 }
 
@@ -59,6 +65,7 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
             reminder: _prefs.getBool(_reminderKey) ?? false,
             reminderMinutes: _prefs.getInt(_reminderTimeKey) ??
                 const AppSettings().reminderMinutes,
+            downloadWifiOnly: _prefs.getBool(_wifiOnlyKey) ?? true,
           ),
         );
 
@@ -66,6 +73,7 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   static const _autoplayKey = 'autoplay_next';
   static const _reminderKey = 'daily_reminder';
   static const _reminderTimeKey = 'daily_reminder_minutes';
+  static const _wifiOnlyKey = 'download_wifi_only';
 
   final SharedPreferences _prefs;
 
@@ -87,5 +95,10 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setReminderMinutes(int minutes) async {
     state = state.copyWith(reminderMinutes: minutes);
     await _prefs.setInt(_reminderTimeKey, minutes);
+  }
+
+  Future<void> setDownloadWifiOnly(bool value) async {
+    state = state.copyWith(downloadWifiOnly: value);
+    await _prefs.setBool(_wifiOnlyKey, value);
   }
 }

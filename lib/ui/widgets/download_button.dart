@@ -2,7 +2,9 @@ import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/local/download_manager.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
+import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -60,7 +62,39 @@ class DownloadButton extends ConsumerWidget {
     );
   }
 
+  /// «الواي فاي فقط» مفعّل والهاتف على بيانات الجوال: نسأل قبل التحميل
+  Future<bool> _allowedOnThisNetwork(BuildContext context, WidgetRef ref) async {
+    if (!ref.read(appSettingsProvider).downloadWifiOnly) return true;
+    final network = await ref.read(deviceServiceProvider).network();
+    if (network != NetworkKind.metered || !context.mounted) return true;
+    final sizeMb =
+        AppConstants.estimateFileSizeMB(lesson.duration).toStringAsFixed(0);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('أنت على بيانات الجوال'),
+        content: Text(
+          'التحميل عبر الواي فاي فقط مفعّل في الإعدادات. '
+          'هل تحمّل هذا الدرس (نحو $sizeMb م.ب) عبر بيانات الجوال؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تحميل'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _startDownload(BuildContext context, WidgetRef ref) async {
+    if (!await _allowedOnThisNetwork(context, ref)) return;
+    if (!context.mounted) return;
     try {
       await ref.read(downloadStatusProvider.notifier).downloadLesson(lesson);
       if (!context.mounted) return;

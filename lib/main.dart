@@ -6,6 +6,7 @@ import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
 import 'package:al_daa_wal_dawaa/data/remote/update_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/app_audio_handler.dart';
 import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/bulk_download_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reminder_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
@@ -68,6 +69,10 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // «تحميل الكل» لم يكتمل قبل أن يُغلق التطبيق: يكمل من حيث توقف
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(ref.read(bulkDownloadProvider.notifier).resumeIfActive()),
+    );
     // بعد ثانيتين من بدء التطبيق نتحقق من وجود تحديث
     Future.delayed(const Duration(seconds: 2), _checkForUpdate);
     unawaited(
@@ -96,6 +101,8 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // يوم جديد منذ آخر جدولة: تُحسب المواعيد من الآن
     if (state == AppLifecycleState.resumed) {
+      // ربما عاد الواي فاي أو فُرّغت مساحة: لا ننتظر الفحص الدوري
+      ref.read(bulkDownloadProvider.notifier).retryNow();
       ref.invalidate(reminderPlanProvider);
       // وقد يكون المستخدم سمح بالمنبّهات الدقيقة: تُعاد الجدولة بها
       final plan = ref.read(reminderPlanProvider);

@@ -115,6 +115,8 @@ class DownloadManager {
       await cachedFile.copy(dest.path);
 
       await DatabaseHelper.instance.saveDownload(lessonId, filePath);
+      // نسخة الذاكرة المؤقتة لم تعد لازمة، وإبقاؤها يضاعف مساحة كل درس
+      await _cacheManager.removeFile(_cacheKeyForLesson(lessonId));
       return filePath;
     } finally {
       _cancelTokens.remove(lessonId);
@@ -217,6 +219,35 @@ class DownloadManager {
     }
     await _cacheManager.removeFile(_cacheKeyForLesson(lessonId));
   }
+
+  /// يمسح بقايا الذاكرة المؤقتة من تحميلات سابقة (كانت تبقى نسخةً ثانية).
+  /// يُستدعى عند بدء التطبيق فقط، قبل أي تحميل
+  Future<void> clearLeftoverCache() async {
+    try {
+      await _cacheManager.emptyCache();
+    } catch (e) {
+      debugPrint('[DL] clearLeftoverCache: $e');
+    }
+  }
+
+  /// حجم الثانية من الصوت بالبايت، محسوباً من الدروس المحمّلة فعلاً
+  /// (durations: مدة كل درس بالثواني). بلا دروس محمّلة: التقدير العام
+  Future<double> bytesPerSecond(Map<int, int> durations) async {
+    var bytes = 0;
+    var seconds = 0;
+    final downloads = await DatabaseHelper.instance.getAllDownloads();
+    for (final entry in downloads.entries) {
+      final duration = durations[entry.key];
+      final file = File(entry.value);
+      if (duration == null || duration <= 0 || !await file.exists()) continue;
+      bytes += await file.length();
+      seconds += duration;
+    }
+    return seconds > 0 ? bytes / seconds : defaultBytesPerSecond;
+  }
+
+  /// ~96 كيلوبت/ثانية، كما في AppConstants.estimateFileSizeMB
+  static const double defaultBytesPerSecond = 96 * 1024 / 8;
 
   Future<double> getStorageUsedMB() async {
     final dir = await _lessonsDirectory();
