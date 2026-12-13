@@ -8,12 +8,14 @@ import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/progress_model.dart';
 import 'package:al_daa_wal_dawaa/data/remote/archive_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/app_audio_handler.dart';
+import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/listening_stats.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/sleep_timer_provider.dart';
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart'
     show PlayerException, ProcessingState;
@@ -29,6 +31,9 @@ class PlayerState {
   final double speed;
   final String? errorMessage;
 
+  /// انقطع البث والمشغّل يعيد المحاولة تلقائياً
+  final bool reconnecting;
+
   const PlayerState({
     this.currentLesson,
     this.status = PlayerStatus.idle,
@@ -36,6 +41,7 @@ class PlayerState {
     this.duration = Duration.zero,
     this.speed = 1.0,
     this.errorMessage,
+    this.reconnecting = false,
   });
 
   bool get hasActiveLesson => currentLesson != null;
@@ -47,6 +53,7 @@ class PlayerState {
     Duration? duration,
     double? speed,
     String? errorMessage,
+    bool? reconnecting,
   }) {
     return PlayerState(
       currentLesson: currentLesson ?? this.currentLesson,
@@ -55,6 +62,7 @@ class PlayerState {
       duration: duration ?? this.duration,
       speed: speed ?? this.speed,
       errorMessage: errorMessage,
+      reconnecting: reconnecting ?? this.reconnecting,
     );
   }
 }
@@ -138,6 +146,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _playbackSub = _handler.playbackState.listen((playbackState) {
       if (state.currentLesson == null) return;
       final playing = playbackState.playing;
+      // عاد البث فعلاً: تنتهي إعادة المحاولة ويبدأ عدّها من جديد عند انقطاع لاحق
+      if (playing &&
+          playbackState.processingState == AudioProcessingState.ready) {
+        _retries = 0;
+        if (state.reconnecting) state = state.copyWith(reconnecting: false);
+      }
       state = state.copyWith(
         status: _liveStatus(playing),
         position: playbackState.updatePosition,
@@ -155,6 +169,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (state.currentLesson == null) return;
       _flushListening();
       _saveCurrentProgress();
+      if (_scheduleRetry()) return;
       state = state.copyWith(
         status: PlayerStatus.error,
         errorMessage: 'توقف التشغيل، تحقق من الاتصال بالإنترنت ثم أعد المحاولة',
@@ -162,12 +177,67 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
   }
 
-  /// الخطأ يبقى ظاهراً حتى يعود التشغيل فعلاً، فلا يمحوه تحديث موضع عابر
-  PlayerStatus _liveStatus(bool playing) => playing
-      ? PlayerStatus.playing
-      : state.status == PlayerStatus.error
-          ? PlayerStatus.error
-          : PlayerStatus.paused;
+  /// الخطأ يبقى ظاهراً حتى يعود التشغيل فعلاً، فلا يمحوه تحديث موضع عابر.
+  /// وأثناء إعادة المحاولة يبقى «جارٍ التحميل» (just_audio يُبقي playing صحيحاً)
+  PlayerStatus _liveStatus(bool playing) => state.reconnecting
+      ? PlayerStatus.loading
+      : playing
+          ? PlayerStatus.playing
+          : state.status == PlayerStatus.error
+              ? PlayerStatus.error
+              : PlayerStatus.paused;
+
+  // ── إعادة المحاولة عند انقطاع البث ─────────────────────────────────────────
+
+  /// فواصل المحاولات: نحو دقيقتين قبل أن يظهر الخطأ
+  static const _retryDelays = [3, 5, 10, 15, 30, 60];
+  int _retries = 0;
+  Timer? _retryTimer;
+
+  /// يجدول محاولة لدرس يُبث من الإنترنت. false: لا محاولة (ملف محلي أو نفدت)
+  bool _scheduleRetry() {
+    final lesson = state.currentLesson;
+    if (lesson == null ||
+        !_handler.isStreaming ||
+        _retries >= _retryDelays.length) {
+      _cancelRetry();
+      return false;
+    }
+    final delay = Duration(seconds: _retryDelays[_retries++]);
+    final position = state.position;
+    state = state.copyWith(
+      status: PlayerStatus.loading,
+      reconnecting: true,
+    );
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () async {
+      if (!mounted || !state.reconnecting) return;
+      if (state.currentLesson?.id != lesson.id) return;
+      // بلا اتصال إطلاقاً: لا فائدة من المحاولة الآن، ننتظر الفاصل التالي
+      if (await _ref.read(deviceServiceProvider).network() == NetworkKind.none) {
+        if (mounted && state.reconnecting && !_scheduleRetry()) _giveUp();
+        return;
+      }
+      if (!mounted || !state.reconnecting) return;
+      await play(lesson, startPosition: position, retrying: true);
+    });
+    return true;
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retries = 0;
+    if (state.reconnecting) state = state.copyWith(reconnecting: false);
+  }
+
+  void _giveUp() {
+    _cancelRetry();
+    state = state.copyWith(
+      status: PlayerStatus.error,
+      errorMessage: 'توقف التشغيل، تحقق من الاتصال بالإنترنت ثم أعد المحاولة',
+    );
+  }
 
   String? _stickyError(bool playing) =>
       !playing && state.status == PlayerStatus.error
@@ -243,7 +313,13 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     return DownloadManager.normalizeDownloadUrl(lesson.fileUrl);
   }
 
-  Future<void> play(LessonModel lesson, {Duration? startPosition}) async {
+  Future<void> play(
+    LessonModel lesson, {
+    Duration? startPosition,
+    bool retrying = false,
+  }) async {
+    // اختيار المستخدم (لا إعادة محاولة) يلغي أي محاولة معلّقة
+    if (!retrying) _cancelRetry();
     try {
       state = state.copyWith(
         currentLesson: lesson,
@@ -264,8 +340,6 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         uri: uri,
         startPosition: start,
       );
-      await _handler.play();
-
       state = state.copyWith(
         status: PlayerStatus.playing,
         // المدة الحقيقية من الملف؛ مدة JSON تقديرية فقط
@@ -274,7 +348,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         position: start,
         speed: _handler.player.speed,
       );
+      _startPlayback();
     } catch (e) {
+      // محاولة لم تنجح (الاتصال لم يعد بعد): أخرى ما بقيت محاولات.
+      // أما ضغط المستخدم بلا اتصال فيظهر خطؤه فوراً
+      if (retrying) {
+        if (!_scheduleRetry()) _giveUp();
+        return;
+      }
       state = state.copyWith(
         status: PlayerStatus.error,
         errorMessage: 'تعذّر تشغيل الدرس: $e',
@@ -283,6 +364,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   Future<void> pause() async {
+    _cancelRetry();
     await _handler.pause();
     _flushListening();
     await _saveCurrentProgress();
@@ -294,8 +376,19 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (_handler.player.processingState == ProcessingState.completed) {
       await _handler.seek(Duration.zero);
     }
-    await _handler.play();
     state = state.copyWith(status: PlayerStatus.playing);
+    _startPlayback();
+  }
+
+  /// يبدأ التشغيل دون انتظار: Future الخاص بـ just_audio لا يكتمل إلا عند
+  /// الإيقاف أو الانتهاء. انتظاره كان يؤخّر ما بعده إلى لحظة الإيقاف، فيضع
+  /// موضعَ بدء الجلسة (أو موضع درس سابق) مكان الموضع الحقيقي ويحفظه
+  void _startPlayback() {
+    unawaited(
+      _handler.play().catchError(
+        (Object e) => debugPrint('[Player] play: $e'),
+      ),
+    );
   }
 
   Future<void> seek(Duration position) async {
@@ -339,7 +432,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   Future<void> togglePlayPause() async {
-    if (state.status == PlayerStatus.playing) {
+    if (state.reconnecting) {
+      // أوقفه المستخدم أثناء إعادة المحاولة: يتوقف، ويعيد الضغطُ التالي المحاولة
+      _cancelRetry();
+      await _handler.pause();
+      state = state.copyWith(
+        status: PlayerStatus.error,
+        errorMessage: 'توقف التشغيل، تحقق من الاتصال بالإنترنت ثم أعد المحاولة',
+      );
+    } else if (state.status == PlayerStatus.playing) {
       await pause();
     } else if (state.status == PlayerStatus.paused) {
       await resume();
@@ -359,6 +460,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     _playbackSub?.cancel();
     _completionSub?.cancel();
     _errorSub?.cancel();
+    _retryTimer?.cancel();
     _listenTicker?.cancel();
     _flushListening();
     _saveCurrentProgress();
