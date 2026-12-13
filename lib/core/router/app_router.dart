@@ -36,6 +36,9 @@ class AppRouter {
             ),
             resume: q['r'] == '1',
             highlight: int.tryParse(q['l'] ?? '') ?? 0,
+            // فائدة يومية (w=1): تُميَّز فقرتها، ولا يتغير موضع القراءة
+            passage: q['w'] == '1',
+            keepPosition: q['k'] == '1' || q['w'] == '1',
           );
         },
       ),

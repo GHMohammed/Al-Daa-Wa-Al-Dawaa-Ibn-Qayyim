@@ -795,6 +795,8 @@ class _LessonLinks extends ConsumerWidget {
               onPressed: () => openReader(
                 context,
                 BookPosition(anchor.section, anchor.paragraph),
+                // فتحٌ للاطلاع: لا يغيّر «أكمل القراءة» إلا إن تصفّح القارئ
+                keepPosition: true,
               ),
               icon: const Icon(Icons.menu_book_outlined, size: 18),
               label: const Text('اقرأ في الكتاب'),
