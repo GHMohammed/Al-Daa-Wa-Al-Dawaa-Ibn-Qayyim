@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/main_shell.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/reader_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/player_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/trash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -46,6 +47,20 @@ class AppRouter {
       GoRoute(path: '/progress', redirect: (_, __) => '/?tab=3'),
       GoRoute(path: '/settings', redirect: (_, __) => '/?tab=4'),
       GoRoute(path: '/trash', builder: (_, __) => const TrashScreen()),
+      GoRoute(
+        path: '/notebook/page',
+        builder: (context, state) {
+          final q = state.uri.queryParameters;
+          int? n(String k) => int.tryParse(q[k] ?? '');
+          return NotebookPageScreen(
+            id: n('id'),
+            lessonId: n('l'),
+            lessonPosition: n('t'),
+            section: n('s'),
+            paragraph: n('p'),
+          );
+        },
+      ),
       GoRoute(
         path: '/player/:lessonId',
         builder: (context, state) {

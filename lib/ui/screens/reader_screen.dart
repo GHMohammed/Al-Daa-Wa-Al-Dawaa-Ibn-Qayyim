@@ -9,6 +9,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
@@ -832,6 +833,9 @@ class _ReaderState extends ConsumerState<_Reader> {
                   top: _top,
                   onContents: () => _showContents(context, pal),
                   onSettings: () => _showSettings(context),
+                  // صفحة مربوطة بالموضع الظاهر الآن
+                  onWrite: () =>
+                      openNotebookPage(context, book: _currentPosition()),
                 ),
                 Expanded(
                   child: Listener(
@@ -974,6 +978,7 @@ class _TopBar extends StatelessWidget {
     required this.top,
     required this.onContents,
     required this.onSettings,
+    required this.onWrite,
   });
 
   final _ReaderPalette pal;
@@ -981,6 +986,7 @@ class _TopBar extends StatelessWidget {
   final ValueNotifier<int> top;
   final VoidCallback onContents;
   final VoidCallback onSettings;
+  final VoidCallback onWrite;
 
   @override
   Widget build(BuildContext context) {
@@ -1008,6 +1014,12 @@ class _TopBar extends StatelessWidget {
                 style: TextStyle(color: pal.muted, fontSize: 12.5),
               ),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_note_rounded),
+            color: pal.muted,
+            tooltip: 'اكتب في دفتري',
+            onPressed: onWrite,
           ),
           IconButton(
             icon: const Icon(Icons.format_list_bulleted_rounded),

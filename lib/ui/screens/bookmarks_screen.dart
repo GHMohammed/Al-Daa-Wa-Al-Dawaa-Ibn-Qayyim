@@ -1,12 +1,16 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_dates.dart';
 import 'package:al_daa_wal_dawaa/core/utils/arabic_text.dart';
+import 'package:al_daa_wal_dawaa/data/models/notebook_page.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
+import 'package:al_daa_wal_dawaa/domain/providers/notebook_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/notebook_sheet.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
@@ -19,8 +23,9 @@ import 'package:go_router/go_router.dart';
 
 enum _Kind {
   all('الكل'),
-  bookmarks('العلامات'),
+  pages('صفحاتي'),
   notes('الملاحظات'),
+  bookmarks('العلامات'),
   book('الكتاب');
 
   const _Kind(this.label);
@@ -28,6 +33,9 @@ enum _Kind {
 }
 
 final _kindProvider = StateProvider.autoDispose<_Kind>((ref) => _Kind.all);
+
+/// نوع الصفحة المختار داخل «صفحاتي» (null = كل الأنواع)
+final _pageKindProvider = StateProvider.autoDispose<PageKind?>((ref) => null);
 
 /// الدرس المختار للتصفية (null = كل الدروس)
 final _lessonFilterProvider = StateProvider.autoDispose<int?>((ref) => null);
@@ -68,6 +76,13 @@ bool markMatches(
               titles[a.lessonId],
               if (a.isVoice) 'ملاحظة صوتية',
             ],
+          NotebookPage p => [
+              p.title,
+              p.body,
+              p.kind?.label,
+              if (p.lessonId != null) 'الدرس ${p.lessonId}',
+              if (p.lessonId != null) titles[p.lessonId],
+            ],
           _ => const <String>[],
         });
 
@@ -82,20 +97,30 @@ class BookmarksScreen extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final kind = ref.watch(_kindProvider);
+    final pageKind = ref.watch(_pageKindProvider);
     final lessonFilter = ref.watch(_lessonFilterProvider);
     final all = ref.watch(annotationsProvider).all;
     final marks = ref.watch(readingMarksProvider);
+    final pages = ref.watch(notebookProvider);
     final byKind = switch (kind) {
       _Kind.all => all,
       _Kind.bookmarks => all.where((i) => !i.isNote).toList(),
       _Kind.notes => all.where((i) => i.isNote).toList(),
-      _Kind.book => const <AnnotationItem>[],
+      _Kind.book || _Kind.pages => const <AnnotationItem>[],
     };
-    // داخل درس واحد: الترتيب حسب الموضع في الصوت أنفع من تاريخ الإضافة
     final audio = lessonFilter == null
         ? byKind
-        : (byKind.where((i) => i.lessonId == lessonFilter).toList()
-          ..sort((a, b) => a.position.compareTo(b.position)));
+        : byKind.where((i) => i.lessonId == lessonFilter).toList();
+    // الصفحات الحرّة: في «الكل» و«صفحاتي»، وعند تصفية درس ما رُبط به منها
+    final shownPages = switch (kind) {
+      _Kind.all || _Kind.pages => [
+          for (final p in pages)
+            if ((lessonFilter == null || p.lessonId == lessonFilter) &&
+                (kind != _Kind.pages || pageKind == null || p.kind == pageKind))
+              p,
+        ],
+      _ => const <NotebookPage>[],
+    };
     // علامات الكتاب لا تتبع درساً، فتغيب عند تصفية درس. ما عليه ملاحظة
     // منها يظهر أيضاً مع الملاحظات
     final bookMarks = lessonFilter != null
@@ -103,13 +128,16 @@ class BookmarksScreen extends ConsumerWidget {
         : switch (kind) {
             _Kind.all || _Kind.book => marks,
             _Kind.notes => marks.where((m) => m.hasNote).toList(),
-            _Kind.bookmarks => const <ReadingMark>[],
+            _Kind.bookmarks || _Kind.pages => const <ReadingMark>[],
           };
-    final items = <Object>[...audio, ...bookMarks];
+    final items = <Object>[...audio, ...bookMarks, ...shownPages];
     if (lessonFilter == null) {
       items.sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
+    } else {
+      // داخل درس واحد: الترتيب حسب الموضع في الصوت أنفع من تاريخ الإضافة
+      items.sort((a, b) => _lessonSecond(a).compareTo(_lessonSecond(b)));
     }
-    final hasAny = all.isNotEmpty || marks.isNotEmpty;
+    final hasAny = all.isNotEmpty || marks.isNotEmpty || pages.isNotEmpty;
     final titles = {
       for (final l in ref.watch(lessonsProvider).valueOrNull ?? const [])
         l.lesson.id: l.lesson,
@@ -118,6 +146,14 @@ class BookmarksScreen extends ConsumerWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
+        floatingActionButton: FloatingActionButton.extended(
+          heroTag: 'new_notebook_page',
+          backgroundColor: colors.gold,
+          foregroundColor: colors.onGold,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('صفحة'),
+          onPressed: () => _newPage(context, ref),
+        ),
         body: StatusBarScrim(
           child: Column(
             children: [
@@ -126,9 +162,8 @@ class BookmarksScreen extends ConsumerWidget {
                   padding: EdgeInsets.zero,
                   children: [
                     PageHeader(
-                      title: 'علاماتي',
-                      subtitle:
-                          'العلامات والملاحظات التي حفظتها أثناء الاستماع والقراءة',
+                      title: 'دفتري',
+                      subtitle: 'ما كتبته وحفظته أثناء الاستماع والقراءة',
                       trailing: hasAny
                           ? Row(
                               mainAxisSize: MainAxisSize.min,
@@ -143,7 +178,7 @@ class BookmarksScreen extends ConsumerWidget {
                                 IconButton(
                                   icon: const Icon(Icons.search_rounded),
                                   color: colors.textMuted,
-                                  tooltip: 'ابحث في علاماتك وملاحظاتك',
+                                  tooltip: 'ابحث في دفترك',
                                   onPressed: () => showSearch<void>(
                                     context: context,
                                     delegate: MarksSearchDelegate(),
@@ -164,21 +199,29 @@ class BookmarksScreen extends ConsumerWidget {
                         // تصفية الدرس أيقونة في سطر الأنواع نفسه
                         child: Row(
                           children: [
+                            // سطر واحد يُمرَّر أفقياً: خمسة أنواع لا تتسع
                             Expanded(
-                              child: Wrap(
-                                spacing: AppSpacing.xs,
-                                runSpacing: AppSpacing.xs,
-                                children: [
-                                  for (final k in _Kind.values)
-                                    ChoiceChip(
-                                      label: Text(k.label),
-                                      selected: k == kind,
-                                      showCheckmark: false,
-                                      onSelected: (_) => ref
-                                          .read(_kindProvider.notifier)
-                                          .state = k,
-                                    ),
-                                ],
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final k in _Kind.values)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsetsDirectional.only(
+                                          end: AppSpacing.xs,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(k.label),
+                                          selected: k == kind,
+                                          showCheckmark: false,
+                                          onSelected: (_) => ref
+                                              .read(_kindProvider.notifier)
+                                              .state = k,
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                             _LessonFilterButton(
@@ -189,6 +232,31 @@ class BookmarksScreen extends ConsumerWidget {
                                   e.key: e.value.title,
                               },
                             ),
+                          ],
+                        ),
+                      ),
+                    if (kind == _Kind.pages && pages.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                        ),
+                        child: Wrap(
+                          spacing: AppSpacing.xs,
+                          children: [
+                            for (final k in PageKind.values)
+                              FilterChip(
+                                avatar: CircleAvatar(
+                                  radius: 4,
+                                  backgroundColor: pageKindColor(k),
+                                ),
+                                label: Text(k.label),
+                                selected: pageKind == k,
+                                showCheckmark: false,
+                                visualDensity: VisualDensity.compact,
+                                onSelected: (on) => ref
+                                    .read(_pageKindProvider.notifier)
+                                    .state = on ? k : null,
+                              ),
                           ],
                         ),
                       ),
@@ -244,6 +312,8 @@ class BookmarksScreen extends ConsumerWidget {
                               onPressed: () {
                                 ref.read(_kindProvider.notifier).state =
                                     _Kind.all;
+                                ref.read(_pageKindProvider.notifier).state =
+                                    null;
                                 ref.read(_lessonFilterProvider.notifier).state =
                                     null;
                               },
@@ -261,19 +331,19 @@ class BookmarksScreen extends ConsumerWidget {
                         child: Column(
                           children: [
                             Icon(
-                              Icons.bookmarks_outlined,
+                              Icons.auto_stories_outlined,
                               size: 40,
                               color: colors.ringTrack,
                             ),
                             const SizedBox(height: AppSpacing.sm),
                             Text(
-                              'احفظ المواضع المهمة أثناء الاستماع والقراءة',
+                              'اكتب أول صفحة في دفترك',
                               style: text.titleSmall,
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: AppSpacing.xxs),
                             Text(
-                              'اضغط «علامة» أو «ملاحظة» في المشغّل، أو اضغط مطوّلاً على كلمة في الكتاب واختر «ضع علامة»، وستجدها هنا لتعود إليها متى شئت.',
+                              'اضغط «صفحة» لتكتب ما تعلّمته. وما تحفظه من علامات وملاحظات في المشغّل والكتاب يظهر هنا أيضاً، مرتباً بالأيام.',
                               style: text.bodySmall
                                   ?.copyWith(color: colors.textMuted),
                               textAlign: TextAlign.center,
@@ -281,14 +351,14 @@ class BookmarksScreen extends ConsumerWidget {
                           ],
                         ),
                       )
-                    else
+                    else if (lessonFilter != null)
                       for (final item in items)
-                        _MarkItemTile(
-                          item: item,
-                          // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
-                          showLesson: lessonFilter == null,
-                        ),
-                    const SizedBox(height: AppSpacing.lg),
+                        // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
+                        _MarkItemTile(item: item, showLesson: false)
+                    else
+                      ..._timeline(context, items),
+                    // مساحة لزر «صفحة» فوق آخر عنصر
+                    const SizedBox(height: 88),
                   ],
                 ),
               ),
@@ -303,8 +373,69 @@ class BookmarksScreen extends ConsumerWidget {
 DateTime _createdAt(Object item) => switch (item) {
       ReadingMark m => m.createdAt,
       AnnotationItem a => a.createdAt,
+      NotebookPage p => p.createdAt,
       _ => DateTime(0),
     };
+
+/// موضع العنصر في صوت الدرس — للترتيب عند تصفية درس واحد
+int _lessonSecond(Object item) => switch (item) {
+      AnnotationItem a => a.position,
+      NotebookPage p => p.lessonPosition ?? 0,
+      _ => 0,
+    };
+
+/// صفحة جديدة؛ تُربط بالدرس الذي يُستمع إليه الآن وبدقيقته
+void _newPage(BuildContext context, WidgetRef ref) {
+  final player = ref.read(playerProvider);
+  final listening =
+      player.currentLesson != null && player.status == PlayerStatus.playing;
+  openNotebookPage(
+    context,
+    lessonId: listening ? player.currentLesson!.id : null,
+    lessonPosition: listening ? player.position.inSeconds : null,
+  );
+}
+
+/// الخط الزمني: عنوان لكل يوم، وعناصره على خط عمودي
+List<Widget> _timeline(BuildContext context, List<Object> items) {
+  final colors = context.colors;
+  final text = Theme.of(context).textTheme;
+  final now = DateTime.now();
+  final days = <DateTime, List<Object>>{};
+  for (final item in items) {
+    final at = _createdAt(item);
+    days.putIfAbsent(DateTime(at.year, at.month, at.day), () => []).add(item);
+  }
+  return [
+    for (final MapEntry(key: day, value: dayItems) in days.entries) ...[
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(
+          AppSpacing.lg,
+          AppSpacing.md,
+          AppSpacing.lg,
+          AppSpacing.xxs,
+        ),
+        child: Text(
+          dayHeading(day, now),
+          style: text.labelMedium?.copyWith(color: colors.goldInk),
+        ),
+      ),
+      Container(
+        margin: const EdgeInsetsDirectional.only(start: AppSpacing.lg),
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: colors.track, width: 2),
+          ),
+        ),
+        child: Column(
+          children: [
+            for (final item in dayItems) _MarkItemTile(item: item),
+          ],
+        ),
+      ),
+    ],
+  ];
+}
 
 /// أيقونة تصفية الدرس — تفتح قائمة بالدروس التي فيها علامات أو ملاحظات،
 /// وعليها رقم الدرس المختار
@@ -431,6 +562,7 @@ class _MarkItemTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = this.item;
+    if (item is NotebookPage) return NotebookPageTile(page: item);
     if (item is ReadingMark) {
       return ReadingMarkTile(
         mark: item,
@@ -466,7 +598,7 @@ class _MarkItemTile extends ConsumerWidget {
 class MarksSearchDelegate extends SearchDelegate<void> {
   MarksSearchDelegate()
       : super(
-          searchFieldLabel: 'ابحث في علاماتك وملاحظاتك',
+          searchFieldLabel: 'ابحث في دفترك',
           keyboardType: TextInputType.text,
         );
 
@@ -511,7 +643,7 @@ class MarksSearchDelegate extends SearchDelegate<void> {
             return Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
               child: Text(
-                'اكتب كلمة من اسم العلامة أو نص الملاحظة، أو عنوان الدرس أو رقمه',
+                'اكتب كلمة من صفحاتك أو ملاحظاتك أو اسم العلامة، أو عنوان الدرس أو رقمه',
                 textAlign: TextAlign.center,
                 style: muted,
               ),
@@ -525,6 +657,7 @@ class MarksSearchDelegate extends SearchDelegate<void> {
           final hits = <Object>[
             ...ref.watch(annotationsProvider).all,
             ...ref.watch(readingMarksProvider),
+            ...ref.watch(notebookProvider),
           ]
             ..retainWhere((i) => markMatches(i, q, index, titles))
             ..sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
