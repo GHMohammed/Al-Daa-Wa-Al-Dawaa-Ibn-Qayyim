@@ -74,6 +74,8 @@ class DownloadNotifier extends StateNotifier<Map<int, DownloadStatus>> {
   }
 
   Future<void> loadInitialStatuses(List<int> lessonIds) async {
+    // أول تحميل للحالات = بدء التطبيق، فلا تحميل جارٍ يُمسح ملفه المؤقت
+    await DownloadManager.instance.clearLeftoverCache();
     final map = <int, DownloadStatus>{};
     for (final id in lessonIds) {
       final downloaded = await DownloadManager.instance.isDownloaded(id);

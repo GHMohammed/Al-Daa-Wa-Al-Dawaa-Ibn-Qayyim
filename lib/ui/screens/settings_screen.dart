@@ -13,6 +13,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/bulk_download_section.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 
@@ -454,6 +455,39 @@ class _StorageCard extends ConsumerWidget {
       ref.invalidate(storageUsedProvider);
     }
 
+    // ── حذف الدروس التي أتممت الاستماع إليها، لتوفير المساحة
+    final completedIds = completedDownloadedIds(ref);
+    Future<void> deleteCompleted() async {
+      final count = completedIds.length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('حذف الدروس المكتملة'),
+          content: Text(
+            'يُحذف من الهاتف $count من الدروس التي أتممت الاستماع إليها. '
+            'يبقى تقدّمك كما هو، ويمكنك سماعها عبر الإنترنت أو تحميلها من جديد.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: TextButton.styleFrom(foregroundColor: colors.danger),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      final notifier = ref.read(downloadStatusProvider.notifier);
+      for (final id in completedIds) {
+        await notifier.deleteLesson(id);
+      }
+      ref.invalidate(storageUsedProvider);
+    }
+
     // ── فتح Bottom Sheet إدارة الدروس
     void showManageSheet() {
       showModalBottomSheet(
@@ -512,7 +546,9 @@ class _StorageCard extends ConsumerWidget {
             'الدروس المحمّلة: $downloadedCount من ${AppConstants.totalLessons} درس',
             style: TextStyle(fontSize: 13, color: subtitleColor),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          const BulkDownloadSection(),
+          const SizedBox(height: 8),
           // زرا الإجراء
           Row(
             children: [
@@ -551,6 +587,15 @@ class _StorageCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (completedIds.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: TextButton.icon(
+                onPressed: deleteCompleted,
+                icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                label: Text('حذف الدروس المكتملة (${completedIds.length})'),
+              ),
+            ),
         ],
       ),
     );
