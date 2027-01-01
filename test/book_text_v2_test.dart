@@ -105,6 +105,37 @@ void main() {
     }
   });
 
+  // أرقامها في الشاملة خاطئة (٨٣ و٧٧ و٥٥ و٦٦ و٧٧ و٢٧ و٩١ - ٩٣)، وصُحّحت
+  // بموافقة صاحب التطبيق. بناء النص من جديد يعيدها فتُصحَّح بعده
+  test('seven wrong verse numbers of the Shamela text are corrected', () {
+    const references = [
+      (10, 28, 'بِمَا كَسَبَا﴾ [الْمَائِدَةِ: ٣٨]'),
+      (10, 37, 'الْأَغْنِيَاءِ مِنْكُمْ﴾ [سُورَةُ الْحَشْرِ: ٧]'),
+      (11, 19, 'رَبُّكَ فَتَرْضَى﴾ [سُورَةُ الضُّحَى: ٥]'),
+      (11, 24, 'بِرَبِّكَ الْكَرِيمِ﴾ [سُورَةُ الِانْفِطَارِ: ٦]'),
+      (15, 18, 'رَبِّكَ لَوَاقِعٌ﴾ [سُورَةُ الطُّورِ: ٧]'),
+      (90, 23, 'سَكْرَتِهِمْ يَعْمَهُونَ﴾ [سُورَةُ الْحِجْرِ: ٧٢]'),
+      (104, 6, 'عَمَّا يُشْرِكُونَ﴾ [سُورَةُ الْمُؤْمِنُونَ: ٩١ - ٩٢]'),
+    ];
+    final wrong = [
+      for (final (section, paragraph, text) in references)
+        if (!book.sections[section].paragraphs[paragraph].contains(text)) text,
+    ];
+    expect(wrong, isEmpty);
+  });
+
+  test('speech marks cover whole phrases, up to the colon', () {
+    for (final s in book.sections) {
+      for (final m in s.marks) {
+        final text = s.paragraphs[m.paragraph];
+        final phrase = text.substring(m.start, m.end);
+        expect(m.start == 0 || text[m.start - 1] == ' ', isTrue,
+            reason: phrase);
+        expect(phrase, allOf(isNot(startsWith(' ')), endsWith(':')));
+      }
+    }
+  });
+
   test('search ignores full diacritics of the Shamela text', () {
     expect(normalizeArabic('فَصْلٌ'), 'فصل');
     expect(normalizeArabic('الدُّعَاءُ مِنْ أَنْفَعِ الْأَدْوِيَةِ'),

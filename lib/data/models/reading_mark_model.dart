@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:al_daa_wal_dawaa/core/utils/paragraph_runs.dart'
+    show markSnippet;
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 
 /// علامة وضعها القارئ على كلمة في نص الكتاب
@@ -47,6 +49,18 @@ class ReadingMark {
 
   BookPosition get position => BookPosition(section, paragraph, offset);
 
+  /// العلامة على كلمتها في [text]، نص فقرتها الحالي. رقم آية صُحّح قبلها
+  /// («٧٧» صار «٧») يقدّم الكلمة حرفاً عن موضعها المحفوظ
+  ReadingMark placedIn(String text) {
+    bool isAt(int start) =>
+        start >= 0 &&
+        start + length <= text.length &&
+        markSnippet(text.substring(start, start + length)) == word;
+    return !isAt(offset) && isAt(offset - 1)
+        ? copyWith(offset: offset - 1)
+        : this;
+  }
+
   factory ReadingMark.fromJson(Map<String, dynamic> json) => ReadingMark(
         id: json['id'] as int?,
         section: json['section'] as int,
@@ -77,6 +91,7 @@ class ReadingMark {
 
   ReadingMark copyWith({
     int? id,
+    int? offset,
     String? Function()? label,
     String? Function()? note,
     List<String>? voiceNotes,
@@ -85,7 +100,7 @@ class ReadingMark {
         id: id ?? this.id,
         section: section,
         paragraph: paragraph,
-        offset: offset,
+        offset: offset ?? this.offset,
         length: length,
         word: word,
         label: label == null ? this.label : label(),

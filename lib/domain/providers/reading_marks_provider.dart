@@ -1,6 +1,7 @@
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart'
     show readingMarkKey;
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
+import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -9,9 +10,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// علامات القارئ على كلمات الكتاب، الأحدث أولاً.
 /// علامات نص سابق (textVersion أقدم) لا تُعرض: مواضعها لا تطابق النص الحالي.
 final readingMarksProvider =
-    StateNotifierProvider<ReadingMarksNotifier, List<ReadingMark>>(
-  (ref) => ReadingMarksNotifier(DatabaseHelper.instance),
-);
+    StateNotifierProvider<ReadingMarksNotifier, List<ReadingMark>>((ref) {
+  final marks = ReadingMarksNotifier(DatabaseHelper.instance);
+  ref.listen(
+    bookProvider,
+    (_, book) => book.whenData(marks.placeIn),
+    fireImmediately: true,
+  );
+  return marks;
+});
 
 class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
   ReadingMarksNotifier(DatabaseHelper this._db) : super(const []) {
@@ -24,6 +31,21 @@ class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
 
   final DatabaseHelper? _db;
   var _nextId = -1;
+  BookModel? _book;
+
+  /// حُمّل الكتاب: كل علامة إلى كلمتها فيه. المحفوظ نفسه لا يتغير
+  void placeIn(BookModel book) {
+    _book = book;
+    state = [for (final m in state) _placed(m)];
+  }
+
+  ReadingMark _placed(ReadingMark m) {
+    final text = _book?.sections
+        .elementAtOrNull(m.section)
+        ?.paragraphs
+        .elementAtOrNull(m.paragraph);
+    return text == null ? m : m.placedIn(text);
+  }
 
   Future<void> _load() async {
     final marks = await _db!.getAllReadingMarks();
@@ -31,7 +53,7 @@ class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
     state = [
       ...state,
       for (final m in marks)
-        if (m.textVersion == currentBookTextVersion) m,
+        if (m.textVersion == currentBookTextVersion) _placed(m),
     ];
   }
 
@@ -144,7 +166,8 @@ class ReadingMarksNotifier extends StateNotifier<List<ReadingMark>> {
 
   /// يسترجع علامة من السلة. إن كانت العلامة نفسها موجودة (استُرجعت
   /// ملاحظة منها قبلها مثلاً) تُضاف إليها ملاحظاتها بدل علامة مكررة
-  Future<void> restoreOrMerge(ReadingMark mark) async {
+  Future<void> restoreOrMerge(ReadingMark deleted) async {
+    final mark = _placed(deleted);
     final key = readingMarkKey(mark);
     final local = state.where((m) => readingMarkKey(m) == key).firstOrNull;
     if (local == null) return restore(mark);
