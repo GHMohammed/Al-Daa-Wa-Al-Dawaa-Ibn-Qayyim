@@ -146,20 +146,26 @@ class ReaderIndex {
     for (var s = 0; s < book.sections.length; s++) {
       final paras = book.sections[s].paragraphs;
       for (var p = 0; p < paras.length; p++) {
-        final norm = normalizeArabic(paras[p]);
-        final at = norm.indexOf(q);
+        final at = normalizeArabic(paras[p]).indexOf(q);
         if (at < 0) continue;
         hits.add(
-            BookSearchHit(BookPosition(s, p), _snippet(norm, at, q.length)));
+          BookSearchHit(
+            BookPosition(s, p),
+            _snippet(plainArabic(paras[p]), at, q.length),
+          ),
+        );
         if (hits.length >= limit) return hits;
       }
     }
     return hits;
   }
 
+  /// ما حول الموضع، بكلمات كاملة
   static String _snippet(String text, int at, int len) {
-    final start = (at - 40).clamp(0, text.length);
-    final end = (at + len + 60).clamp(0, text.length);
+    final from = at - 40;
+    final to = at + len + 60;
+    final start = from <= 0 ? 0 : text.indexOf(' ', from - 1) + 1;
+    final end = to >= text.length ? text.length : text.lastIndexOf(' ', to);
     return '${start > 0 ? '… ' : ''}${text.substring(start, end)}${end < text.length ? ' …' : ''}';
   }
 }
@@ -175,6 +181,11 @@ final readerIndexProvider = FutureProvider<ReaderIndex>((ref) async {
   final book = await ref.watch(bookProvider.future);
   return ReaderIndex(book);
 });
+
+/// يعيد فتح الكتاب بعد خطأ
+void reopenBook(WidgetRef ref) => ref
+  ..invalidate(bookProvider)
+  ..invalidate(readerIndexProvider);
 
 // ── موضع القراءة ────────────────────────────────────────────────────
 

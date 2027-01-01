@@ -7,6 +7,30 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// وصلت صفحة من المصدر بدل الملف الصوتي
+class NotAudioException implements Exception {
+  const NotAudioException();
+}
+
+/// سبب تعذّر التحميل، بحسب ما يمكن للمستمع أن يفعله
+enum DownloadFailure {
+  /// لا مساحة في الهاتف
+  noSpace,
+
+  /// رفض المصدر الطلب: قد ينجح المتصفح حيث لم ينجح التطبيق
+  refused,
+
+  /// انقطاع الاتصال أو ضعفه
+  connection;
+
+  static DownloadFailure of(Object error) => switch (error) {
+        // 28: ENOSPC
+        FileSystemException(osError: OSError(errorCode: 28)) => noSpace,
+        HttpExceptionWithStatus() || NotAudioException() => refused,
+        _ => connection,
+      };
+}
+
 /// إدارة تحميل ملفات الدروس محلياً
 class DownloadManager {
   DownloadManager._();
@@ -27,10 +51,6 @@ class DownloadManager {
   );
 
   final Map<int, DownloadCancelToken> _cancelTokens = {};
-
-  /// هل الرابط من Google Drive؟
-  static bool isGoogleDriveUrl(String url) =>
-      url.contains('drive.google.com') || url.contains('docs.google.com');
 
   /// يُوحّد رابط Google Drive إلى صيغة التحميل المباشرة
   static String normalizeDownloadUrl(String url) {
@@ -103,9 +123,7 @@ class DownloadManager {
       );
 
       if (!await _isValidAudioFile(cachedFile)) {
-        throw Exception(
-          'الملف المُحمّل غير صالح (ربما صفحة تأكيد Google Drive)',
-        );
+        throw const NotAudioException();
       }
 
       final dest = File(filePath);
@@ -229,25 +247,6 @@ class DownloadManager {
       debugPrint('[DL] clearLeftoverCache: $e');
     }
   }
-
-  /// حجم الثانية من الصوت بالبايت، محسوباً من الدروس المحمّلة فعلاً
-  /// (durations: مدة كل درس بالثواني). بلا دروس محمّلة: التقدير العام
-  Future<double> bytesPerSecond(Map<int, int> durations) async {
-    var bytes = 0;
-    var seconds = 0;
-    final downloads = await DatabaseHelper.instance.getAllDownloads();
-    for (final entry in downloads.entries) {
-      final duration = durations[entry.key];
-      final file = File(entry.value);
-      if (duration == null || duration <= 0 || !await file.exists()) continue;
-      bytes += await file.length();
-      seconds += duration;
-    }
-    return seconds > 0 ? bytes / seconds : defaultBytesPerSecond;
-  }
-
-  /// ~96 كيلوبت/ثانية، كما في AppConstants.estimateFileSizeMB
-  static const double defaultBytesPerSecond = 96 * 1024 / 8;
 
   Future<double> getStorageUsedMB() async {
     final dir = await _lessonsDirectory();

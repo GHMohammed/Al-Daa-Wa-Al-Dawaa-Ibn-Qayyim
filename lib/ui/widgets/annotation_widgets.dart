@@ -7,6 +7,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/playback_direction.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,7 +122,7 @@ Future<void> showNoteEditor(
             maxLines: 8,
             textInputAction: TextInputAction.newline,
             decoration: InputDecoration(
-              hintText: 'اكتب ما استفدته من هذا الموضع',
+              hintText: 'ما الذي استفدته من هذا الموضع؟',
               filled: true,
               fillColor: ctx.colors.accentContainer.withValues(alpha: 0.5),
               border: OutlineInputBorder(
@@ -387,31 +388,33 @@ class VoiceNotePlayback extends ConsumerWidget {
 
     return Row(
       children: [
-        Material(
-          color: colors.brand,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () =>
-                ref.read(voiceNotePlayerProvider.notifier).toggle(path),
-            child: SizedBox.square(
-              dimension: 32,
-              child: Icon(
-                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                size: 20,
-                color: Colors.white,
-                semanticLabel: playing ? 'إيقاف مؤقت' : 'استمع للملاحظة',
-              ),
-            ),
+        IconButton(
+          // الدائرة 36، ومساحة لمسها 48
+          style: IconButton.styleFrom(
+            backgroundColor: colors.brand,
+            foregroundColor: colors.onBrand,
+            fixedSize: const Size.square(36),
+            minimumSize: const Size.square(36),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.padded,
           ),
+          iconSize: 22,
+          icon: Icon(
+            playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            semanticLabel: playing ? 'إيقاف مؤقت' : 'استمع للملاحظة',
+          ),
+          onPressed: () =>
+              ref.read(voiceNotePlayerProvider.notifier).toggle(path),
         ),
-        const SizedBox(width: AppSpacing.xs),
+        const SizedBox(width: AppSpacing.xxs),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: fraction.clamp(0.0, 1.0),
-              minHeight: 3,
+            child: PlaybackDirection(
+              child: LinearProgressIndicator(
+                value: fraction.clamp(0.0, 1.0),
+                minHeight: 3,
+              ),
             ),
           ),
         ),

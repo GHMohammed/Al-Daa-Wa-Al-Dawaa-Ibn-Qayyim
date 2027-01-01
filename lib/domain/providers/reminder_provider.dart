@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/home_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
@@ -5,6 +8,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/listening_stats.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// تذكير واحد مجدول
 @immutable
@@ -22,6 +26,9 @@ class Reminder {
 
   /// الصفحة التي يفتحها الضغط على الإشعار
   final String route;
+
+  /// ما يحمله الإشعار: صفحته، وموعده الذي يميّزه من غيره
+  String get payload => '$route#${at.millisecondsSinceEpoch}';
 
   @override
   bool operator ==(Object other) =>
@@ -50,6 +57,19 @@ class ReminderPlan {
   int get hashCode => Object.hashAll(reminders);
 }
 
+const _openedKey = 'opened_reminders';
+
+/// صفحة الإشعار الذي ضغطه المستخدم، أو null إن فُتح من قبل: قد تصل الضغطة
+/// مرتين عند بدء التطبيق، ويعيدها أندرويد إن أغلقه ثم فُتح من «التطبيقات
+/// الأخيرة»، فيشتغل درس لم يطلبه أحد
+String? routeToOpen(SharedPreferences prefs, String? payload) {
+  if (payload == null || payload.isEmpty) return null;
+  final opened = prefs.getStringList(_openedKey) ?? const [];
+  if (opened.contains(payload)) return null;
+  unawaited(prefs.setStringList(_openedKey, [payload, ...opened.take(29)]));
+  return payload.split('#').first;
+}
+
 /// مواعيد التذكير في الأيام القادمة، عند [minutes] من منتصف الليل.
 /// يُتخطّى اليوم إن فات الموعد أو استُمع فيه
 List<DateTime> reminderTimes(
@@ -73,12 +93,6 @@ List<DateTime> reminderTimes(
   return times;
 }
 
-String _days(int n) => n == 2
-    ? 'يومين'
-    : n <= 10
-        ? '$n أيام'
-        : '$n يوماً';
-
 /// نص التذكير: الدرس الذي يكمله، ومع [streak] (يومان فأكثر) تنبيه ألا يقطع
 /// سلسلته. [lesson] null حين اكتمل الشرح كله
 ({String title, String body, String route}) reminderText(
@@ -93,8 +107,10 @@ String _days(int n) => n == 2
       route: '/bookmarks',
     );
   }
-  final keep =
-      streak >= 2 ? '\nاستمعت ${_days(streak)} متتالية، فلا تقطعها' : '';
+  final keep = streak >= 2
+      ? '\nاستمعت ${counted(streak, Noun.day, oblique: true)} بلا انقطاع، '
+          'فلا تتوقف'
+      : '';
   return (
     title: '${fresh ? 'ابدأ' : 'أكمل'} الدرس ${lesson.id}',
     body: '${lesson.title}$keep',
@@ -118,7 +134,7 @@ final reminderPlanProvider = Provider<ReminderPlan?>((ref) {
   final now = DateTime.now().add(ref.watch(wallClockSkewProvider));
   final log = ref.watch(listeningLogProvider);
   final listenedToday = (log[dayKey(now)] ?? 0) >= 60;
-  final next = ref.watch(continueLessonProvider);
+  final next = ref.watch(reminderLessonProvider);
   final times = reminderTimes(
     now,
     settings.reminderMinutes,

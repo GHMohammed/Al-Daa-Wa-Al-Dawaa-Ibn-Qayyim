@@ -79,6 +79,10 @@ abstract final class AppTheme {
           color: ink,
         ),
       ),
+      // سهم الرجوع في كل الصفحات: يشير إلى اليمين في الصفحة العربية
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) => const Icon(Icons.arrow_back_rounded),
+      ),
       cardTheme: CardThemeData(
         color: card,
         elevation: 0,
@@ -128,7 +132,7 @@ abstract final class AppTheme {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: tokens.brand,
-        foregroundColor: Colors.white,
+        foregroundColor: tokens.onBrand,
       ),
       dividerTheme: DividerThemeData(
         color: divider,

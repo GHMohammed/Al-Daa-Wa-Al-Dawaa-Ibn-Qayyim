@@ -1,10 +1,10 @@
-import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/local/download_manager.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/settings_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/bulk_download_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,9 +28,18 @@ class DownloadButton extends ConsumerWidget {
     if (status == DownloadStatus.downloaded) {
       final colors = context.colors;
       return compact
-          ? Icon(Icons.check_circle, color: colors.success, size: 20)
+          // بمساحة زر التحميل، فلا يتغير الصف حين يكتمل
+          ? SizedBox.square(
+              dimension: AppSizes.minTapTarget,
+              child: Icon(
+                Icons.check_circle,
+                color: colors.success,
+                size: 20,
+                semanticLabel: 'محمّل',
+              ),
+            )
           : Chip(
-              label: const Text('محفوظ'),
+              label: const Text('محمّل'),
               backgroundColor: colors.successContainer,
               labelStyle: TextStyle(color: colors.success, fontSize: 12),
               visualDensity: VisualDensity.compact,
@@ -44,38 +53,36 @@ class DownloadButton extends ConsumerWidget {
       );
     }
 
-    final sizeMb =
-        AppConstants.estimateFileSizeMB(lesson.duration).toStringAsFixed(1);
+    final size = formatBytes(lesson.sizeBytes);
 
     if (compact) {
       return IconButton(
         onPressed: () => _startDownload(context, ref),
         icon: const Icon(Icons.download, size: 20),
-        tooltip: 'تحميل (~$sizeMb م.ب)',
+        tooltip: 'تحميل ($size)',
       );
     }
 
     return TextButton.icon(
       onPressed: () => _startDownload(context, ref),
       icon: const Icon(Icons.download, size: 20),
-      label: Text('~$sizeMb م.ب'),
+      label: Text(size),
     );
   }
 
   /// «الواي فاي فقط» مفعّل والهاتف على بيانات الجوال: نسأل قبل التحميل
-  Future<bool> _allowedOnThisNetwork(BuildContext context, WidgetRef ref) async {
+  Future<bool> _allowedOnThisNetwork(
+      BuildContext context, WidgetRef ref) async {
     if (!ref.read(appSettingsProvider).downloadWifiOnly) return true;
     final network = await ref.read(deviceServiceProvider).network();
     if (network != NetworkKind.metered || !context.mounted) return true;
-    final sizeMb =
-        AppConstants.estimateFileSizeMB(lesson.duration).toStringAsFixed(0);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('أنت على بيانات الجوال'),
         content: Text(
           'التحميل عبر الواي فاي فقط مفعّل في الإعدادات. '
-          'هل تحمّل هذا الدرس (نحو $sizeMb م.ب) عبر بيانات الجوال؟',
+          'هل تحمّل هذا الدرس (نحو ${formatBytes(lesson.sizeBytes)}) عبر بيانات الجوال؟',
         ),
         actions: [
           TextButton(
@@ -98,28 +105,34 @@ class DownloadButton extends ConsumerWidget {
     try {
       await ref.read(downloadStatusProvider.notifier).downloadLesson(lesson);
       if (!context.mounted) return;
-      // أُوقف قبل اكتماله: لا رسالة حفظ
+      // أُوقف قبل اكتماله: لا رسالة
       if (ref.read(downloadStatusProvider)[lesson.id] !=
           DownloadStatus.downloaded) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حفظ الدرس للاستماع بدون إنترنت')),
+        const SnackBar(
+          content: Text('حُمّل الدرس، ويمكنك الاستماع إليه بدون إنترنت'),
+        ),
       );
     } catch (e) {
       if (!context.mounted) return;
 
-      final isDrive = DownloadManager.isGoogleDriveUrl(lesson.fileUrl);
+      final failure = DownloadFailure.of(e);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isDrive
-                ? 'فشل التحميل داخل التطبيق. يمكنك التحميل عبر المتصفح ثم الاستماع أونلاين.'
-                : 'فشل التحميل: $e',
+            switch (failure) {
+              DownloadFailure.noSpace => 'لا تكفي مساحة هاتفك لهذا الدرس',
+              DownloadFailure.refused =>
+                'تعذّر تحميل الدرس داخل التطبيق، ويمكنك تحميله عبر المتصفح',
+              DownloadFailure.connection =>
+                'تعذّر تحميل الدرس، تحقق من الاتصال بالإنترنت ثم أعد المحاولة',
+            },
           ),
           duration: const Duration(seconds: 6),
           persist: false,
-          action: isDrive
+          action: failure == DownloadFailure.refused
               ? SnackBarAction(
                   label: 'المتصفح',
                   onPressed: () => _openInBrowser(context),
@@ -176,7 +189,7 @@ class DownloadProgressRing extends StatelessWidget {
           onTap: onCancel,
           radius: 24,
           child: SizedBox.square(
-            dimension: 44,
+            dimension: AppSizes.minTapTarget,
             child: Stack(
               alignment: Alignment.center,
               children: [

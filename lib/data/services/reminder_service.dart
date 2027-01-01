@@ -4,6 +4,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/reminder_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -52,21 +53,21 @@ class ReminderService {
       } catch (_) {
         _zone = null;
       }
+      final prefs = await SharedPreferences.getInstance();
+      void open(NotificationResponse? tapped) {
+        final route = routeToOpen(prefs, tapped?.payload);
+        if (route != null) onOpen(route);
+      }
+
       await _plugin.initialize(
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
         ),
-        onDidReceiveNotificationResponse: (r) {
-          final route = r.payload;
-          if (route != null && route.isNotEmpty) onOpen(route);
-        },
+        onDidReceiveNotificationResponse: open,
       );
       final launch = await _plugin.getNotificationAppLaunchDetails();
-      final route = launch?.notificationResponse?.payload;
-      if ((launch?.didNotificationLaunchApp ?? false) &&
-          route != null &&
-          route.isNotEmpty) {
-        onOpen(route);
+      if (launch?.didNotificationLaunchApp ?? false) {
+        open(launch?.notificationResponse);
       }
     }();
   }
@@ -153,7 +154,7 @@ class ReminderService {
         scheduledDate: _when(r.at),
         title: r.title,
         body: r.body,
-        payload: r.route,
+        payload: r.payload,
         androidScheduleMode: exact
             ? AndroidScheduleMode.exactAllowWhileIdle
             : AndroidScheduleMode.inexactAllowWhileIdle,

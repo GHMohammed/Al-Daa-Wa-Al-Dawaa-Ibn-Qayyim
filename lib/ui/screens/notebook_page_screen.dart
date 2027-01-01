@@ -44,8 +44,8 @@ void openNotebookPage(
 abstract final class _Paper {
   static const bg = Color(0xFFF6EFE1);
   static const ink = Color(0xFF2A241A);
-  static const muted = Color(0xFF8A7A5C);
-  static const gold = Color(0xFF9A7632);
+  static const muted = Color(0xFF73654A);
+  static const gold = AppPalette.gold700Ink;
   static const line = Color(0xFFE2D6BE);
   static const chip = Color(0xFFEADFC8);
   static const onChip = Color(0xFF6B5524);
@@ -240,10 +240,8 @@ class _NotebookPageScreenState extends ConsumerState<NotebookPageScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: const Icon(Icons.arrow_forward_rounded),
+                    BackButton(
                       color: _Paper.muted,
-                      tooltip: 'رجوع',
                       onPressed: () => context.pop(),
                     ),
                     const Spacer(),
@@ -314,7 +312,7 @@ class _NotebookPageScreenState extends ConsumerState<NotebookPageScreen> {
                       ),
                       decoration: const InputDecoration(
                         hintText: 'عنوان (اختياري)',
-                        hintStyle: TextStyle(color: _Paper.line),
+                        hintStyle: TextStyle(color: _Paper.muted),
                         border: InputBorder.none,
                         filled: false,
                         contentPadding: EdgeInsets.symmetric(vertical: 8),
@@ -326,7 +324,8 @@ class _NotebookPageScreenState extends ConsumerState<NotebookPageScreen> {
                         // السطور تملأ الورقة حتى أسفل الشاشة
                         constraints: BoxConstraints(
                           minHeight: _lineHeight *
-                              (MediaQuery.sizeOf(context).height * 0.62 /
+                              (MediaQuery.sizeOf(context).height *
+                                      0.62 /
                                       _lineHeight)
                                   .floorToDouble(),
                         ),
@@ -349,7 +348,7 @@ class _NotebookPageScreenState extends ConsumerState<NotebookPageScreen> {
                             color: _Paper.ink,
                           ),
                           decoration: const InputDecoration(
-                            hintText: 'اكتب ما تعلّمته…',
+                            hintText: 'ما الذي تعلّمته؟',
                             hintStyle: TextStyle(color: _Paper.muted),
                             border: InputBorder.none,
                             filled: false,
@@ -418,12 +417,7 @@ class _BottomBar extends StatelessWidget {
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: _Paper.line)),
       ),
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.xs,
-        AppSpacing.md,
-        AppSpacing.xs,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -464,7 +458,6 @@ class _BottomBar extends StatelessWidget {
                         ),
                       ),
                       IconButton(
-                        visualDensity: VisualDensity.compact,
                         iconSize: 16,
                         color: _Paper.onChip,
                         tooltip: 'إزالة الربط',
@@ -498,36 +491,48 @@ class _PaperChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? _Paper.gold : Colors.transparent,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? _Paper.gold : _Paper.line),
-      ),
+    return Semantics(
+      button: true,
+      selected: selected,
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: selected ? _Paper.bg : dot,
-                  shape: BoxShape.circle,
+        // الشكل 33، ومساحة لمسه 48
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSizes.minTapTarget),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: ShapeDecoration(
+                color: selected ? _Paper.gold : null,
+                shape: StadiumBorder(
+                  side: BorderSide(color: selected ? _Paper.gold : _Paper.line),
                 ),
               ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? _Paper.bg : _Paper.onChip,
-                  fontSize: 13,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: selected ? _Paper.bg : dot,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: selected ? _Paper.bg : _Paper.onChip,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

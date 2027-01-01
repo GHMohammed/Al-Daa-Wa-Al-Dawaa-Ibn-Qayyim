@@ -13,6 +13,18 @@ class AppRouter {
   /// مفتاح المتصفح العام — يُستخدم لإظهار dialogs من خارج شجرة الـ widget
   static final navigatorKey = GlobalKey<NavigatorState>();
 
+  /// صفحة الإشعار الذي ضغطه المستخدم: التذكير يفتح الدرس ويشغّله (play=1)،
+  /// أو يفتح علاماتي بعد إتمام الشرح
+  static void openNotification(String route) {
+    if (route.startsWith('/player/')) {
+      router.push('$route?play=1');
+    } else if (route.startsWith('/book/read')) {
+      router.push(route);
+    } else {
+      router.go(route);
+    }
+  }
+
   static final GoRouter router = GoRouter(
     navigatorKey: navigatorKey,
     initialLocation: '/',
@@ -67,17 +79,18 @@ class AppRouter {
           final id = int.tryParse(state.pathParameters['lessonId'] ?? '');
           if (id == null) {
             return const Scaffold(
-              body: Center(child: Text('معرّف الدرس غير صالح')),
+              body: Center(child: Text('الدرس غير موجود')),
             );
           }
-          return PlayerScreen(lessonId: id);
+          return PlayerScreen(
+            lessonId: id,
+            startPlaying: state.uri.queryParameters['play'] == '1',
+          );
         },
       ),
     ],
-    errorBuilder: (context, state) => Scaffold(
-      body: Center(
-        child: Text('الصفحة غير موجودة: ${state.uri}'),
-      ),
+    errorBuilder: (_, __) => const Scaffold(
+      body: Center(child: Text('الصفحة غير موجودة')),
     ),
   );
 }

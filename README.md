@@ -149,6 +149,7 @@ lib/
 │   ├── voice_note_player_provider.dart  # تشغيل الملاحظات الصوتية
 │   ├── book_provider.dart               # الكتاب، فهرس القارئ، البحث، إعدادات القراءة
 │   ├── download_provider.dart           # حالة التحميلات
+│   ├── update_provider.dart             # وجود إصدار أحدث، و«لاحقاً»
 │   └── lessons_provider.dart            # قائمة الدروس
 │
 ├── ui/
@@ -162,7 +163,7 @@ lib/
 │   │   └── settings_screen.dart         # الإعدادات
 │   └── widgets/                         # الزخرفة، رأس الصفحات، المشغّل المصغّر، المسجّل، ...
 │
-└── main.dart                            # نقطة البداية + منطق التحديث التلقائي
+└── main.dart                            # نقطة البداية
 
 assets/
 ├── data/
@@ -225,8 +226,8 @@ flutter build apk --release
 
 <div dir="rtl">
 
-يتحقق التطبيق بعد **ثانيتين** من كل تشغيل من ملف `version.json` المستضاف على Google Drive.
-إذا كان الإصدار البعيد أحدث من الإصدار المحلي، تظهر نافذة تحديث للمستخدم.
+يتحقق التطبيق عند كل تشغيل من ملف `version.json` المستضاف على Google Drive.
+إذا كان الإصدار البعيد أحدث من الإصدار المحلي، يظهر شريط في الرئيسية. الضغط عليه يعرض الجديد وزر التحديث، و«لاحقاً» تخفيه أسبوعاً.
 
 </div>
 
@@ -234,7 +235,7 @@ flutter build apk --release
 
 1. App fetches `version.json` from a fixed Google Drive URL on startup
 2. Compares remote `version` field with `AppConstants.appVersion`
-3. If newer → shows an `AlertDialog` with release notes and a download link
+3. If newer (and `apk_url` is set) → shows a strip on the home screen; tapping it opens the release notes with a download link, and «لاحقاً» hides it for 7 days
 4. Network errors are silently ignored — the app never crashes due to update checks
 
 **`assets/data/version.json` schema:**

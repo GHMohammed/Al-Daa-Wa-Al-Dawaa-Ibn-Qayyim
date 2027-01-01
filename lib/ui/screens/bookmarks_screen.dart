@@ -14,9 +14,11 @@ import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/notebook_sheet.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/page_message.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -88,8 +90,30 @@ bool markMatches(
 
 /// «علاماتي» — كل العلامات والملاحظات من جميع الدروس، وعلامات الكتاب،
 /// الأحدث أولاً
+/// زر «صفحة» ظاهر ما لم ينزل المستخدم في القائمة، فلا يغطي ما يقرؤه
+final _newPageButtonProvider = StateProvider.autoDispose<bool>((_) => true);
+
 class BookmarksScreen extends ConsumerWidget {
   const BookmarksScreen({super.key});
+
+  static bool _onScroll(Notification n, WidgetRef ref) {
+    final show = switch (n) {
+      // شريط التصفية يُمرَّر أفقياً ولا شأن للزر به
+      UserScrollNotification(:final metrics) ||
+      ScrollMetricsNotification(:final metrics)
+          when metrics.axis == Axis.horizontal =>
+        null,
+      UserScrollNotification(direction: ScrollDirection.reverse) => false,
+      UserScrollNotification(direction: ScrollDirection.forward) => true,
+      // قصرت القائمة حتى لم تعد تُمرَّر
+      ScrollMetricsNotification(:final metrics)
+          when metrics.maxScrollExtent <= 0 =>
+        true,
+      _ => null,
+    };
+    if (show != null) ref.read(_newPageButtonProvider.notifier).state = show;
+    return false;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -146,223 +170,230 @@ class BookmarksScreen extends ConsumerWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        floatingActionButton: FloatingActionButton.extended(
-          heroTag: 'new_notebook_page',
-          backgroundColor: colors.gold,
-          foregroundColor: colors.onGold,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('صفحة'),
-          onPressed: () => _newPage(context, ref),
-        ),
-        body: StatusBarScrim(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    PageHeader(
-                      title: 'دفتري',
-                      subtitle: 'ما كتبته وحفظته أثناء الاستماع والقراءة',
-                      trailing: hasAny
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.auto_stories_outlined),
-                                  color: colors.textMuted,
-                                  tooltip: 'دفتر فوائدي',
-                                  onPressed: () =>
-                                      showNotebookSheet(context, ref),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.search_rounded),
-                                  color: colors.textMuted,
-                                  tooltip: 'ابحث في دفترك',
-                                  onPressed: () => showSearch<void>(
-                                    context: context,
-                                    delegate: MarksSearchDelegate(),
+        floatingActionButton: ref.watch(_newPageButtonProvider)
+            ? FloatingActionButton.extended(
+                heroTag: 'new_notebook_page',
+                backgroundColor: colors.gold,
+                foregroundColor: colors.onGold,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('صفحة'),
+                onPressed: () => _newPage(context, ref),
+              )
+            : null,
+        body: NotificationListener<Notification>(
+          onNotification: (n) => _onScroll(n, ref),
+          child: StatusBarScrim(
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      PageHeader(
+                        title: 'دفتري',
+                        subtitle: 'ما كتبته وحفظته أثناء الاستماع والقراءة',
+                        trailing: hasAny
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon:
+                                        const Icon(Icons.auto_stories_outlined),
+                                    color: colors.textMuted,
+                                    tooltip: 'دفتر فوائدي',
+                                    onPressed: () =>
+                                        showNotebookSheet(context, ref),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.search_rounded),
+                                    color: colors.textMuted,
+                                    tooltip: 'ابحث في دفترك',
+                                    onPressed: () => showSearch<void>(
+                                      context: context,
+                                      delegate: MarksSearchDelegate(),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : null,
+                      ),
+                      if (hasAny)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                            AppSpacing.xs,
+                          ),
+                          // تصفية الدرس أيقونة في سطر الأنواع نفسه
+                          child: Row(
+                            children: [
+                              // سطر واحد يُمرَّر أفقياً: خمسة أنواع لا تتسع
+                              Expanded(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    children: [
+                                      for (final k in _Kind.values)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsetsDirectional.only(
+                                            end: AppSpacing.xs,
+                                          ),
+                                          child: ChoiceChip(
+                                            label: Text(k.label),
+                                            selected: k == kind,
+                                            showCheckmark: false,
+                                            onSelected: (_) => ref
+                                                .read(_kindProvider.notifier)
+                                                .state = k,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            )
-                          : null,
-                    ),
-                    if (hasAny)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          AppSpacing.md,
-                          AppSpacing.xs,
+                              ),
+                              _LessonFilterButton(
+                                selected: lessonFilter,
+                                all: all,
+                                titles: {
+                                  for (final e in titles.entries)
+                                    e.key: e.value.title,
+                                },
+                              ),
+                            ],
+                          ),
                         ),
-                        // تصفية الدرس أيقونة في سطر الأنواع نفسه
-                        child: Row(
-                          children: [
-                            // سطر واحد يُمرَّر أفقياً: خمسة أنواع لا تتسع
-                            Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final k in _Kind.values)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsetsDirectional.only(
-                                          end: AppSpacing.xs,
-                                        ),
-                                        child: ChoiceChip(
-                                          label: Text(k.label),
-                                          selected: k == kind,
-                                          showCheckmark: false,
-                                          onSelected: (_) => ref
-                                              .read(_kindProvider.notifier)
-                                              .state = k,
-                                        ),
-                                      ),
-                                  ],
+                      if (kind == _Kind.pages && pages.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                          ),
+                          child: Wrap(
+                            spacing: AppSpacing.xs,
+                            children: [
+                              for (final k in PageKind.values)
+                                FilterChip(
+                                  avatar: CircleAvatar(
+                                    radius: 4,
+                                    backgroundColor: pageKindColor(k),
+                                  ),
+                                  label: Text(k.label),
+                                  selected: pageKind == k,
+                                  showCheckmark: false,
+                                  visualDensity: VisualDensity.compact,
+                                  onSelected: (on) => ref
+                                      .read(_pageKindProvider.notifier)
+                                      .state = on ? k : null,
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (lessonFilter != null && titles[lessonFilter] != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            AppSpacing.lg,
+                            AppSpacing.xs,
+                            AppSpacing.xs,
+                            AppSpacing.xxs,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'الدرس $lessonFilter: '
+                                  '${titles[lessonFilter]!.title}',
+                                  style: text.titleSmall,
                                 ),
                               ),
-                            ),
-                            _LessonFilterButton(
-                              selected: lessonFilter,
-                              all: all,
-                              titles: {
-                                for (final e in titles.entries)
-                                  e.key: e.value.title,
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (kind == _Kind.pages && pages.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                        ),
-                        child: Wrap(
-                          spacing: AppSpacing.xs,
-                          children: [
-                            for (final k in PageKind.values)
-                              FilterChip(
-                                avatar: CircleAvatar(
-                                  radius: 4,
-                                  backgroundColor: pageKindColor(k),
-                                ),
-                                label: Text(k.label),
-                                selected: pageKind == k,
-                                showCheckmark: false,
+                              IconButton(
+                                tooltip: 'إلغاء تصفية الدرس',
                                 visualDensity: VisualDensity.compact,
-                                onSelected: (on) => ref
-                                    .read(_pageKindProvider.notifier)
-                                    .state = on ? k : null,
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 20,
+                                  color: colors.textMuted,
+                                ),
+                                onPressed: () => ref
+                                    .read(_lessonFilterProvider.notifier)
+                                    .state = null,
                               ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    if (lessonFilter != null && titles[lessonFilter] != null)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.fromSTEB(
-                          AppSpacing.lg,
-                          AppSpacing.xs,
-                          AppSpacing.xs,
-                          AppSpacing.xxs,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'الدرس $lessonFilter: '
-                                '${titles[lessonFilter]!.title}',
+                      if (hasAny && items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xl,
+                            vertical: AppSpacing.xxl,
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                lessonFilter == null
+                                    ? 'لا يوجد شيء من هذا النوع بعد'
+                                    : 'لا يوجد شيء من هذا النوع في هذا الدرس',
+                                textAlign: TextAlign.center,
+                                style: text.bodyMedium
+                                    ?.copyWith(color: colors.textMuted),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  ref.read(_kindProvider.notifier).state =
+                                      _Kind.all;
+                                  ref.read(_pageKindProvider.notifier).state =
+                                      null;
+                                  ref
+                                      .read(_lessonFilterProvider.notifier)
+                                      .state = null;
+                                },
+                                child: const Text('عرض الكل'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xl,
+                            vertical: AppSpacing.xxxl,
+                          ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.auto_stories_outlined,
+                                size: 40,
+                                color: colors.ringTrack,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                'اكتب أول صفحة في دفترك',
                                 style: text.titleSmall,
+                                textAlign: TextAlign.center,
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'إلغاء تصفية الدرس',
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(
-                                Icons.close_rounded,
-                                size: 20,
-                                color: colors.textMuted,
+                              const SizedBox(height: AppSpacing.xxs),
+                              Text(
+                                'اضغط «صفحة» لتكتب ما تعلّمته. وما تحفظه من علامات وملاحظات في المشغّل والكتاب يظهر هنا أيضاً، مرتباً بالأيام.',
+                                style: text.bodySmall
+                                    ?.copyWith(color: colors.textMuted),
+                                textAlign: TextAlign.center,
                               ),
-                              onPressed: () => ref
-                                  .read(_lessonFilterProvider.notifier)
-                                  .state = null,
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (hasAny && items.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xl,
-                          vertical: AppSpacing.xxl,
-                        ),
-                        child: Column(
-                          children: [
-                            Text(
-                              lessonFilter == null
-                                  ? 'لا يوجد شيء من هذا النوع بعد'
-                                  : 'لا يوجد شيء من هذا النوع في هذا الدرس',
-                              textAlign: TextAlign.center,
-                              style: text.bodyMedium
-                                  ?.copyWith(color: colors.textMuted),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                ref.read(_kindProvider.notifier).state =
-                                    _Kind.all;
-                                ref.read(_pageKindProvider.notifier).state =
-                                    null;
-                                ref.read(_lessonFilterProvider.notifier).state =
-                                    null;
-                              },
-                              child: const Text('عرض الكل'),
-                            ),
-                          ],
-                        ),
-                      )
-                    else if (items.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xl,
-                          vertical: AppSpacing.xxxl,
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Icons.auto_stories_outlined,
-                              size: 40,
-                              color: colors.ringTrack,
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Text(
-                              'اكتب أول صفحة في دفترك',
-                              style: text.titleSmall,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: AppSpacing.xxs),
-                            Text(
-                              'اضغط «صفحة» لتكتب ما تعلّمته. وما تحفظه من علامات وملاحظات في المشغّل والكتاب يظهر هنا أيضاً، مرتباً بالأيام.',
-                              style: text.bodySmall
-                                  ?.copyWith(color: colors.textMuted),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      )
-                    else if (lessonFilter != null)
-                      for (final item in items)
-                        // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
-                        _MarkItemTile(item: item, showLesson: false)
-                    else
-                      ..._timeline(context, items),
-                    // مساحة لزر «صفحة» فوق آخر عنصر
-                    const SizedBox(height: 88),
-                  ],
+                            ],
+                          ),
+                        )
+                      else if (lessonFilter != null)
+                        for (final item in items)
+                          // اسم الدرس مكرر إذا كانت القائمة لدرس واحد
+                          _MarkItemTile(item: item, showLesson: false)
+                      else
+                        ..._timeline(context, items),
+                      // مساحة لزر «صفحة» فوق آخر عنصر
+                      const SizedBox(height: 88),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -468,7 +499,7 @@ class _LessonFilterButton extends ConsumerWidget {
           : Badge(
               label: Text('$id'),
               backgroundColor: colors.brand,
-              textColor: Colors.white,
+              textColor: colors.onBrand,
               child: icon,
             ),
       onPressed: () => _pick(context, ref),
@@ -620,11 +651,8 @@ class MarksSearchDelegate extends SearchDelegate<void> {
       ];
 
   @override
-  Widget buildLeading(BuildContext context) => IconButton(
-        icon: const Icon(Icons.arrow_forward_rounded),
-        tooltip: 'رجوع',
-        onPressed: () => close(context, null),
-      );
+  Widget buildLeading(BuildContext context) =>
+      BackButton(onPressed: () => close(context, null));
 
   @override
   Widget buildResults(BuildContext context) => _results();
@@ -634,19 +662,10 @@ class MarksSearchDelegate extends SearchDelegate<void> {
 
   Widget _results() => Consumer(
         builder: (context, ref, _) {
-          final muted = Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: context.colors.textMuted);
           final q = query.trim();
           if (q.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Text(
-                'اكتب كلمة من صفحاتك أو ملاحظاتك أو اسم العلامة، أو عنوان الدرس أو رقمه',
-                textAlign: TextAlign.center,
-                style: muted,
-              ),
+            return const PageMessage(
+              'اكتب كلمة من صفحاتك أو ملاحظاتك أو اسم العلامة، أو عنوان الدرس أو رقمه',
             );
           }
           final index = ref.watch(readerIndexProvider).valueOrNull;
@@ -662,14 +681,7 @@ class MarksSearchDelegate extends SearchDelegate<void> {
             ..retainWhere((i) => markMatches(i, q, index, titles))
             ..sort((a, b) => _createdAt(b).compareTo(_createdAt(a)));
           if (hits.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Text(
-                'لا نتائج لـ «$q»',
-                textAlign: TextAlign.center,
-                style: muted,
-              ),
-            );
+            return PageMessage('لا نتائج لـ «$q»');
           }
           return ListView.builder(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),

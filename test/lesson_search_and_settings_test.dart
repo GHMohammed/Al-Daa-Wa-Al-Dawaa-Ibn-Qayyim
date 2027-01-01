@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 LessonModel _lesson(int id, String title) =>
-    LessonModel(id: id, title: title, duration: 60, fileUrl: '');
+    LessonModel(id: id, title: title, duration: 60, sizeMB: 1, fileUrl: '');
 
 void main() {
   group('searchLessons', () {

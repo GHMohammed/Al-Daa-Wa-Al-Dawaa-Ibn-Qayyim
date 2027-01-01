@@ -63,9 +63,12 @@ class DownloadNotifier extends StateNotifier<Map<int, DownloadStatus>> {
     }
   }
 
-  Future<void> deleteLesson(int lessonId) async {
-    await DownloadManager.instance.deleteLesson(lessonId);
-    setStatus(lessonId, DownloadStatus.notDownloaded);
+  Future<void> deleteLessons(Iterable<int> lessonIds) async {
+    for (final id in lessonIds) {
+      await DownloadManager.instance.deleteLesson(id);
+      setStatus(id, DownloadStatus.notDownloaded);
+    }
+    _ref.invalidate(storageUsedProvider);
   }
 
   Future<void> cancelDownload(int lessonId) async {

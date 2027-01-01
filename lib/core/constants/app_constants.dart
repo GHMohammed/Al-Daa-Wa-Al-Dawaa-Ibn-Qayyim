@@ -44,12 +44,6 @@ class AppConstants {
       'dev.mohammednour.aldaawaldawaa.audio';
   static const String androidNotificationChannelName = 'الداء والدواء';
 
-  /// تقدير حجم الملف بالميغابايت (معدل ~96 كيلوبت/ثانية لملفات MP3 شرح)
-  static double estimateFileSizeMB(int durationSeconds) {
-    const bytesPerSecond = 96 * 1024 / 8;
-    return (durationSeconds * bytesPerSecond) / (1024 * 1024);
-  }
-
   /// تنسيق المدة للعرض (م:ث أو س:د:ث)
   static String formatDuration(Duration duration) {
     final hours = duration.inHours;

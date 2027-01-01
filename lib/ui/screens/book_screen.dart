@@ -1,8 +1,10 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/islamic_pattern.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/page_message.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +47,12 @@ class BookScreen extends ConsumerWidget {
                 child: indexAsync.when(
                   loading: () =>
                       const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text('تعذّر فتح الكتاب: $e')),
+                  error: (e, _) => Center(
+                    child: PageMessage(
+                      'تعذّر فتح الكتاب',
+                      onRetry: () => reopenBook(ref),
+                    ),
+                  ),
                   data: (index) => _Contents(index: index),
                 ),
               ),
@@ -326,11 +333,8 @@ class BookSearchDelegate extends SearchDelegate<void> {
       ];
 
   @override
-  Widget buildLeading(BuildContext context) => IconButton(
-        icon: const Icon(Icons.arrow_forward_rounded),
-        tooltip: 'رجوع',
-        onPressed: () => close(context, null),
-      );
+  Widget buildLeading(BuildContext context) =>
+      BackButton(onPressed: () => close(context, null));
 
   @override
   Widget buildResults(BuildContext context) => _results(context);
@@ -342,24 +346,14 @@ class BookSearchDelegate extends SearchDelegate<void> {
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
     if (query.trim().length < 2) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          'اكتب كلمتين على الأقل، مثل: الدعاء، التوبة، القلب',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: colors.textMuted),
-        ),
+      return const PageMessage(
+        'اكتب كلمة تبحث عنها، مثل: الدعاء، التوبة، القلب',
       );
     }
     final hits = index.search(query);
     if (hits.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          'لا نتائج لـ «$query». جرّب كلمة أخرى أو صيغة أقصر.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: colors.textMuted),
-        ),
+      return PageMessage(
+        'لا نتائج لـ «$query». جرّب كلمة أخرى أو صيغة أقصر.',
       );
     }
     return ListView.separated(
@@ -375,7 +369,9 @@ class BookSearchDelegate extends SearchDelegate<void> {
               AppSpacing.xs,
             ),
             child: Text(
-              hits.length >= 100 ? 'أول 100 نتيجة' : '${hits.length} نتيجة',
+              hits.length >= 100
+                  ? 'أول 100 نتيجة'
+                  : counted(hits.length, Noun.result),
               style: text.labelMedium?.copyWith(color: colors.textMuted),
             ),
           );
