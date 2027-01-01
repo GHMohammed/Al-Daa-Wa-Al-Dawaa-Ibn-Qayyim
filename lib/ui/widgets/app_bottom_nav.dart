@@ -32,9 +32,9 @@ class AppBottomNav extends StatelessWidget {
             label: 'الكتاب',
           ),
           NavigationDestination(
-            icon: Icon(Icons.bookmarks_outlined),
-            selectedIcon: Icon(Icons.bookmarks_rounded),
-            label: 'علاماتي',
+            icon: Icon(Icons.auto_stories_outlined),
+            selectedIcon: Icon(Icons.auto_stories_rounded),
+            label: 'دفتري',
           ),
           NavigationDestination(
             icon: Icon(Icons.insights_outlined),

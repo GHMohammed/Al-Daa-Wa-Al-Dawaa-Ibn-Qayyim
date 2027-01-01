@@ -1,4 +1,5 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/trash_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
@@ -13,9 +14,7 @@ String deletedLabel(DateTime deletedAt, DateTime now) {
   return switch (days) {
     <= 0 => 'حُذف اليوم',
     1 => 'حُذف أمس',
-    2 => 'حُذف قبل يومين',
-    <= 10 => 'حُذف قبل $days أيام',
-    _ => 'حُذف قبل $days يوماً',
+    _ => 'حُذف قبل ${counted(days, Noun.day, oblique: true)}',
   };
 }
 
@@ -138,6 +137,7 @@ class _TrashTile extends ConsumerWidget {
         TrashKind.bookMark => Icons.menu_book_rounded,
         TrashKind.bookMarkNote => Icons.edit_note_rounded,
         TrashKind.bookMarkVoice => Icons.mic_rounded,
+        TrashKind.notebookPage => Icons.auto_stories_outlined,
       };
 
   @override

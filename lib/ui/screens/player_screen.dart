@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
@@ -14,6 +15,8 @@ import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/annotation_widgets.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/islamic_pattern.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/lesson_card.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/playback_direction.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/voice_recorder_sheet.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -23,9 +26,16 @@ import 'package:go_router/go_router.dart';
 
 /// شاشة المشغّل الكامل
 class PlayerScreen extends ConsumerStatefulWidget {
-  const PlayerScreen({super.key, required this.lessonId});
+  const PlayerScreen({
+    super.key,
+    required this.lessonId,
+    this.startPlaying = false,
+  });
 
   final int lessonId;
+
+  /// من التذكير: يعمل الدرس فور الفتح ولو كان موقوفاً في المشغّل
+  final bool startPlaying;
 
   @override
   ConsumerState<PlayerScreen> createState() => _PlayerScreenState();
@@ -39,11 +49,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   Future<void> _ensurePlaying() async {
+    try {
+      // من التذكير والتطبيق مغلق تُفتح الشاشة قبل أن تُحمَّل الدروس
+      await ref.read(lessonsProvider.future);
+    } catch (_) {
+      return; // build يعرض رسالة الخطأ
+    }
+    if (!mounted) return;
     final item = ref.read(lessonByIdProvider(widget.lessonId));
     if (item == null) return;
     final player = ref.read(playerProvider);
+    final notifier = ref.read(playerProvider.notifier);
     if (player.currentLesson?.id != widget.lessonId) {
-      await ref.read(playerProvider.notifier).play(item.lesson);
+      await notifier.play(item.lesson);
+    } else if (widget.startPlaying &&
+        (player.status == PlayerStatus.paused ||
+            player.status == PlayerStatus.error)) {
+      await notifier.togglePlayPause();
     }
   }
 
@@ -58,9 +80,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (lesson == null) {
+      final lessons = ref.watch(lessonsProvider);
       return Scaffold(
         appBar: AppBar(title: const Text('المشغّل')),
-        body: const Center(child: Text('الدرس غير موجود')),
+        body: Center(
+          child: lessons.isLoading
+              ? const CircularProgressIndicator()
+              : Text(
+                  lessons.hasError ? 'تعذّر فتح الدروس' : 'الدرس غير موجود',
+                ),
+        ),
       );
     }
 
@@ -96,34 +125,41 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         position: player.position,
       ),
       const SizedBox(height: AppSpacing.sm),
-      _SeekBar(
-        lessonId: lesson.id,
-        positionMs: player.position.inMilliseconds.toDouble().clamp(0.0, maxMs),
-        maxMs: maxMs > 0 ? maxMs : 1,
-        onSeek: (v) => notifier.seek(Duration(milliseconds: v.toInt())),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.xl,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      PlaybackDirection(
+        child: Column(
           children: [
-            Text(
-              AppConstants.formatDuration(player.position),
-              style: text.labelSmall?.copyWith(color: colors.textMuted),
+            _SeekBar(
+              lessonId: lesson.id,
+              positionMs:
+                  player.position.inMilliseconds.toDouble().clamp(0.0, maxMs),
+              maxMs: maxMs > 0 ? maxMs : 1,
+              onSeek: (v) => notifier.seek(Duration(milliseconds: v.toInt())),
             ),
-            Text(
-              AppConstants.formatDuration(duration),
-              style: text.labelSmall?.copyWith(color: colors.textMuted),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    AppConstants.formatDuration(player.position),
+                    style: text.labelSmall?.copyWith(color: colors.textMuted),
+                  ),
+                  Text(
+                    AppConstants.formatDuration(duration),
+                    style: text.labelSmall?.copyWith(color: colors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            _Controls(
+              playing: player.status == PlayerStatus.playing,
+              loading: player.status == PlayerStatus.loading,
             ),
           ],
         ),
-      ),
-      const SizedBox(height: AppSpacing.xs),
-      _Controls(
-        playing: player.status == PlayerStatus.playing,
-        loading: player.status == PlayerStatus.loading,
       ),
       if (player.reconnecting)
         Padding(
@@ -209,13 +245,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 }
 
-class _TopBar extends StatelessWidget {
+class _TopBar extends ConsumerWidget {
   const _TopBar({required this.lessonId});
 
   final int lessonId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
@@ -236,6 +272,22 @@ class _TopBar extends StatelessWidget {
                   .labelMedium
                   ?.copyWith(color: colors.textMuted),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_note_rounded),
+            color: colors.textMuted,
+            tooltip: 'اكتب في دفتري',
+            // صفحة مربوطة بهذا الدرس وبالدقيقة التي وصلها الاستماع
+            onPressed: () {
+              final player = ref.read(playerProvider);
+              openNotebookPage(
+                context,
+                lessonId: lessonId,
+                lessonPosition: player.currentLesson?.id == lessonId
+                    ? player.position.inSeconds
+                    : null,
+              );
+            },
           ),
           const _SleepTimerButton(),
           IconButton(
@@ -414,7 +466,10 @@ class _LessonsSheetState extends ConsumerState<_LessonsSheet> {
                     : completed
                         ? 'مكتمل'
                         : !started
-                            ? '${(lesson.duration / 60).round()} دقيقة'
+                            ? counted(
+                                (lesson.duration / 60).round(),
+                                Noun.minute,
+                              )
                             // ثوانٍ قليلة تُقرَّب إلى 0%، وهذا يبدو كأنه لم يبدأ
                             : percent == 0
                                 ? 'بدأت الاستماع'
@@ -711,11 +766,18 @@ class _SeekBar extends ConsumerWidget {
             ),
           ),
         ),
-        Slider(
-          padding: const EdgeInsets.symmetric(horizontal: _inset),
-          value: positionMs,
-          max: maxMs,
-          onChanged: onSeek,
+        MergeSemantics(
+          child: Semantics(
+            label: 'موضع الاستماع',
+            child: Slider(
+              padding: const EdgeInsets.symmetric(horizontal: _inset),
+              value: positionMs,
+              max: maxMs,
+              semanticFormatterCallback: (ms) =>
+                  'الدقيقة ${ms ~/ 60000} من ${maxMs ~/ 60000}',
+              onChanged: onSeek,
+            ),
+          ),
         ),
       ],
     );
@@ -809,18 +871,9 @@ class _LessonLinks extends ConsumerWidget {
   static String _summary(List<AnnotationItem> items) {
     final notes = items.where((i) => i.isNote).length;
     final marks = items.length - notes;
-    // العدد في العربية: مفرد، مثنى، جمع (3–10)، ثم مفرد منصوب (11+)
-    String count(int n, String one, String two, String few, String many) =>
-        switch (n) {
-          1 => one,
-          2 => two,
-          <= 10 => '$n $few',
-          _ => '$n $many',
-        };
     final parts = [
-      if (marks > 0) count(marks, 'علامة واحدة', 'علامتان', 'علامات', 'علامة'),
-      if (notes > 0)
-        count(notes, 'ملاحظة واحدة', 'ملاحظتان', 'ملاحظات', 'ملاحظة'),
+      if (marks > 0) counted(marks, Noun.bookmark),
+      if (notes > 0) counted(notes, Noun.note),
     ];
 
     return parts.join(' و');
@@ -906,11 +959,11 @@ class _Controls extends ConsumerWidget {
               child: SizedBox.square(
                 dimension: 68,
                 child: loading
-                    ? const Padding(
-                        padding: EdgeInsets.all(22),
+                    ? Padding(
+                        padding: const EdgeInsets.all(22),
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
-                          color: Colors.white,
+                          color: colors.onBrand,
                         ),
                       )
                     : Icon(
@@ -918,7 +971,7 @@ class _Controls extends ConsumerWidget {
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
                         size: 36,
-                        color: Colors.white,
+                        color: colors.onBrand,
                         semanticLabel: playing ? 'إيقاف مؤقت' : 'تشغيل',
                       ),
               ),

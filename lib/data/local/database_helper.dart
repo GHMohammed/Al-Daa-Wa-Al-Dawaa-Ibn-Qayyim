@@ -1,6 +1,7 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/models/annotation_model.dart';
+import 'package:al_daa_wal_dawaa/data/models/notebook_page.dart';
 import 'package:al_daa_wal_dawaa/data/models/progress_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/reading_mark_model.dart';
 import 'package:al_daa_wal_dawaa/data/models/trash_item.dart';
@@ -43,6 +44,7 @@ class DatabaseHelper {
     await _createV4(db);
     await _createV5(db);
     await _createV6(db);
+    await _createV7(db);
   }
 
   /// ترقية تطبيق موجود: ننفّذ فقط ما ينقصه دون المساس ببيانات المستخدم
@@ -58,6 +60,25 @@ class DatabaseHelper {
     if (reaches(4)) await _createV4(db);
     if (reaches(5)) await _createV5(db);
     if (reaches(6)) await _createV6(db);
+    if (reaches(7)) await _createV7(db);
+  }
+
+  /// صفحات «دفتري» الحرّة
+  static Future<void> _createV7(Database db) async {
+    await db.execute('''
+      CREATE TABLE ${AppConstants.tableNotebook} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT,
+        body TEXT NOT NULL,
+        kind TEXT,
+        lesson_id INTEGER,
+        lesson_position INTEGER,
+        section INTEGER,
+        paragraph INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
   }
 
   /// سلة المحذوفات: نسخة JSON مما حُذف تكفي لاسترجاعه
@@ -306,6 +327,45 @@ class DatabaseHelper {
     );
   }
 
+  // ── صفحات الدفتر ─────────────────────────────────────────────────
+
+  Future<List<NotebookPage>> getAllPages() async {
+    final db = await database;
+    final rows = await db.query(
+      AppConstants.tableNotebook,
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(NotebookPage.fromJson).toList();
+  }
+
+  Future<NotebookPage> insertPage(NotebookPage page) async {
+    final db = await database;
+    final id = await db.insert(
+      AppConstants.tableNotebook,
+      page.toJson()..remove('id'),
+    );
+    return page.copyWith(id: id);
+  }
+
+  Future<void> updatePage(NotebookPage page) async {
+    final db = await database;
+    await db.update(
+      AppConstants.tableNotebook,
+      page.toJson()..remove('id'),
+      where: 'id = ?',
+      whereArgs: [page.id],
+    );
+  }
+
+  Future<void> deletePage(int id) async {
+    final db = await database;
+    await db.delete(
+      AppConstants.tableNotebook,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   // ── علامات الكتاب ─────────────────────────────────────────────────
 
   Future<List<ReadingMark>> getAllReadingMarks() async {
@@ -542,12 +602,28 @@ class DatabaseHelper {
         readingMarksAdded++;
       }
 
+      // صفحة الدفتر: لحظة إنشائها تميّزها، فتكرار الاستيراد لا يكررها
+      var pagesAdded = 0;
+      final pageKeys = {
+        for (final row in await txn.query(AppConstants.tableNotebook))
+          row['created_at'] as String,
+      };
+      for (final p in data.pages) {
+        if (!pageKeys.add(p.createdAt.toIso8601String())) continue;
+        await txn.insert(
+          AppConstants.tableNotebook,
+          p.toJson()..remove('id'),
+        );
+        pagesAdded++;
+      }
+
       return BackupMergeResult(
         progressUpdated: progressUpdated,
         daysUpdated: daysUpdated,
         bookmarksAdded: bookmarksAdded,
         notesAdded: notesAdded,
         readingMarksAdded: readingMarksAdded,
+        pagesAdded: pagesAdded,
       );
     });
   }

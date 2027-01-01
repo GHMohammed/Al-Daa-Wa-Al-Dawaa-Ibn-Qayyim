@@ -2,6 +2,7 @@ import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/main_shell.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/reader_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/player_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/trash_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,18 @@ class AppRouter {
 
   /// مفتاح المتصفح العام — يُستخدم لإظهار dialogs من خارج شجرة الـ widget
   static final navigatorKey = GlobalKey<NavigatorState>();
+
+  /// صفحة الإشعار الذي ضغطه المستخدم: التذكير يفتح الدرس ويشغّله (play=1)،
+  /// أو يفتح علاماتي بعد إتمام الشرح
+  static void openNotification(String route) {
+    if (route.startsWith('/player/')) {
+      router.push('$route?play=1');
+    } else if (route.startsWith('/book/read')) {
+      router.push(route);
+    } else {
+      router.go(route);
+    }
+  }
 
   static final GoRouter router = GoRouter(
     navigatorKey: navigatorKey,
@@ -47,22 +60,37 @@ class AppRouter {
       GoRoute(path: '/settings', redirect: (_, __) => '/?tab=4'),
       GoRoute(path: '/trash', builder: (_, __) => const TrashScreen()),
       GoRoute(
+        path: '/notebook/page',
+        builder: (context, state) {
+          final q = state.uri.queryParameters;
+          int? n(String k) => int.tryParse(q[k] ?? '');
+          return NotebookPageScreen(
+            id: n('id'),
+            lessonId: n('l'),
+            lessonPosition: n('t'),
+            section: n('s'),
+            paragraph: n('p'),
+          );
+        },
+      ),
+      GoRoute(
         path: '/player/:lessonId',
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['lessonId'] ?? '');
           if (id == null) {
             return const Scaffold(
-              body: Center(child: Text('معرّف الدرس غير صالح')),
+              body: Center(child: Text('الدرس غير موجود')),
             );
           }
-          return PlayerScreen(lessonId: id);
+          return PlayerScreen(
+            lessonId: id,
+            startPlaying: state.uri.queryParameters['play'] == '1',
+          );
         },
       ),
     ],
-    errorBuilder: (context, state) => Scaffold(
-      body: Center(
-        child: Text('الصفحة غير موجودة: ${state.uri}'),
-      ),
+    errorBuilder: (_, __) => const Scaffold(
+      body: Center(child: Text('الصفحة غير موجودة')),
     ),
   );
 }

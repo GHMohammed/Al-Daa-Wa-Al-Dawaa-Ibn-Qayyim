@@ -1,5 +1,6 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/core/utils/arabic_text.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
@@ -11,7 +12,10 @@ import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/islamic_pattern.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/lesson_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/page_header.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/page_message.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/playback_direction.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/update_strip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,6 +42,7 @@ class HomeScreen extends ConsumerWidget {
                     const SliverToBoxAdapter(child: _Header()),
                     const SliverToBoxAdapter(child: _ContinueCard()),
                     const SliverToBoxAdapter(child: _ContinueReadingRow()),
+                    const SliverToBoxAdapter(child: UpdateStrip()),
                     const SliverToBoxAdapter(child: _LessonsHeader()),
                     ...lessonsAsync.when(
                       loading: () => const [
@@ -50,9 +55,9 @@ class HomeScreen extends ConsumerWidget {
                       ],
                       error: (e, _) => [
                         SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.xl),
-                            child: Text('تعذّر تحميل الدروس: $e'),
+                          child: PageMessage(
+                            'تعذّر فتح الدروس',
+                            onRetry: () => ref.invalidate(lessonsProvider),
                           ),
                         ),
                       ],
@@ -160,9 +165,7 @@ class _ContinueCard extends ConsumerWidget {
         : Duration(seconds: item.progress?.position ?? 0);
     final total = isCurrent && player.duration > Duration.zero
         ? player.duration
-        : Duration(
-            seconds: item.progress?.totalDuration ?? item.lesson.duration,
-          );
+        : Duration(seconds: item.lesson.duration);
     final fraction = total.inMilliseconds > 0
         ? (position.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
@@ -246,39 +249,45 @@ class _ContinueCard extends ConsumerWidget {
                         ),
                         const SizedBox(width: AppSpacing.sm),
                         Expanded(
-                          child: Column(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(2),
-                                child: LinearProgressIndicator(
-                                  value: fraction,
-                                  minHeight: 3,
-                                  color: colors.gold,
-                                  backgroundColor: colors.onHeaderTrack,
+                          child: PlaybackDirection(
+                            child: Column(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(2),
+                                  child: LinearProgressIndicator(
+                                    value: fraction,
+                                    minHeight: 3,
+                                    color: colors.gold,
+                                    backgroundColor: colors.onHeaderTrack,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs - 2),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    AppConstants.formatDuration(position),
-                                    style: text.labelSmall?.copyWith(
-                                      color: colors.onHeaderMuted,
+                                const SizedBox(height: AppSpacing.xs - 2),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      AppConstants.formatDuration(position),
+                                      style: text.labelSmall?.copyWith(
+                                        color: colors.onHeaderMuted,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    fresh
-                                        ? '${(total.inSeconds / 60).round()} دقيقة'
-                                        : 'بقي $remainingMin دقيقة',
-                                    style: text.labelSmall?.copyWith(
-                                      color: colors.onHeaderMuted,
+                                    Text(
+                                      fresh
+                                          ? counted(
+                                              (total.inSeconds / 60).round(),
+                                              Noun.minute,
+                                            )
+                                          : 'بقي ${counted(remainingMin, Noun.minute)}',
+                                      textDirection: TextDirection.rtl,
+                                      style: text.labelSmall?.copyWith(
+                                        color: colors.onHeaderMuted,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -429,11 +438,10 @@ class _LessonsHeader extends ConsumerWidget {
               for (final f in LessonFilter.values)
                 PopupMenuItem(value: f, child: Text(f.label)),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.sm,
-              ),
+            child: Container(
+              constraints:
+                  const BoxConstraints(minHeight: AppSizes.minTapTarget),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -469,7 +477,7 @@ class _EmptyFilter extends ConsumerWidget {
     final message = switch (filter) {
       LessonFilter.inProgress => 'لا يوجد درس قيد الاستماع',
       LessonFilter.completed => 'لم تُكمل أي درس بعد',
-      LessonFilter.downloaded => 'لم تحفظ أي درس للاستماع دون إنترنت',
+      LessonFilter.downloaded => 'لم تحمّل أي درس للاستماع بدون إنترنت',
       LessonFilter.all => 'لا توجد دروس',
     };
     return Padding(
@@ -540,11 +548,8 @@ class LessonSearchDelegate extends SearchDelegate<void> {
       ];
 
   @override
-  Widget buildLeading(BuildContext context) => IconButton(
-        icon: const Icon(Icons.arrow_forward_rounded),
-        tooltip: 'رجوع',
-        onPressed: () => close(context, null),
-      );
+  Widget buildLeading(BuildContext context) =>
+      BackButton(onPressed: () => close(context, null));
 
   @override
   Widget buildResults(BuildContext context) => _results(context);
@@ -553,30 +558,14 @@ class LessonSearchDelegate extends SearchDelegate<void> {
   Widget buildSuggestions(BuildContext context) => _results(context);
 
   Widget _results(BuildContext context) {
-    final muted = Theme.of(context)
-        .textTheme
-        .bodyMedium
-        ?.copyWith(color: context.colors.textMuted);
     if (query.trim().isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          'اكتب كلمة من عنوان الدرس، مثل: الدعاء، الذنوب — أو رقمه',
-          textAlign: TextAlign.center,
-          style: muted,
-        ),
+      return const PageMessage(
+        'اكتب كلمة من عنوان الدرس، مثل: الدعاء، الذنوب — أو رقمه',
       );
     }
     final hits = searchLessons(lessons, query);
     if (hits.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Text(
-          'لا يوجد درس يطابق «$query»',
-          textAlign: TextAlign.center,
-          style: muted,
-        ),
-      );
+      return PageMessage('لا يوجد درس يطابق «$query»');
     }
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),

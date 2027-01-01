@@ -59,4 +59,28 @@ void main() {
     final hits = index.search('الدعاء من انفع الادوية');
     expect(hits, isNotEmpty);
   });
+
+  // التوحيد للمطابقة وحدها: «على» لا تُعرض «علي»، ولا «الملائكة» «الملائكه»
+  test('search results show the words as the book has them', () {
+    final shown = index.search('الفاتحه').map((h) => h.snippet);
+    expect(shown, hasLength(3));
+    expect(
+      shown.last,
+      contains('من قراءة الفاتحة أمنت الملائكة على دعائه'),
+    );
+  });
+
+  // «صلى الله علي…» و«…دته فتقوي»
+  test('search results are not cut in the middle of a word', () {
+    for (final hit in index.search('توبة')) {
+      final section = index.book.sections[hit.position.section];
+      final words =
+          plainArabic(section.paragraphs[hit.position.paragraph]).split(' ');
+      expect(
+          words,
+          containsAll(hit.snippet.split(' ')
+            ..remove('…')
+            ..remove('…')));
+    }
+  });
 }

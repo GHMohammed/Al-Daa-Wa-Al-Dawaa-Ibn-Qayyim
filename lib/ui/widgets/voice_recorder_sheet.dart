@@ -8,6 +8,7 @@ import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/voice_note_player_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/playback_direction.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:record/record.dart';
@@ -60,8 +61,8 @@ Future<void> _record(
   // يُقرأ قبل فتح اللوحة: قد يُعاد بناء الأداة التي استدعتنا فيبطل ref
   final player = ref.read(playerProvider.notifier);
   // نوقف الدرس أثناء التسجيل حتى لا يلتقط الميكروفون صوت السماعة
-  final wasPlaying = ref.read(playerProvider).status == PlayerStatus.playing;
-  if (wasPlaying) await player.pause();
+  final wasActive = ref.read(playerProvider).isActive;
+  if (wasActive) await player.pause();
   if (!context.mounted) return;
 
   final saved = await showModalBottomSheet<bool>(
@@ -78,7 +79,7 @@ Future<void> _record(
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(savedMessage)));
   }
-  if (wasPlaying) await player.resume();
+  if (wasActive) await player.resume();
 }
 
 enum _Stage { ready, recording, recorded, denied }
@@ -279,8 +280,12 @@ class _MicButton extends StatelessWidget {
         onTap: onTap,
         child: SizedBox.square(
           dimension: 76,
-          child:
-              Icon(icon, size: 34, color: Colors.white, semanticLabel: label),
+          child: Icon(
+            icon,
+            size: 34,
+            color: context.colors.onBrand,
+            semanticLabel: label,
+          ),
         ),
       ),
     );
@@ -440,12 +445,14 @@ class _RecordedView extends ConsumerWidget {
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: total.inMilliseconds > 0 && active
-                        ? playback.position.inMilliseconds /
-                            total.inMilliseconds
-                        : 0,
-                    minHeight: 3,
+                  child: PlaybackDirection(
+                    child: LinearProgressIndicator(
+                      value: total.inMilliseconds > 0 && active
+                          ? playback.position.inMilliseconds /
+                              total.inMilliseconds
+                          : 0,
+                      minHeight: 3,
+                    ),
                   ),
                 ),
               ),

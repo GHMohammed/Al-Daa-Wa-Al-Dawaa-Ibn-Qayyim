@@ -10,7 +10,7 @@ enum LessonFilter {
   all('الكل'),
   inProgress('قيد الاستماع'),
   completed('المكتملة'),
-  downloaded('المحفوظة');
+  downloaded('المحمّلة');
 
   const LessonFilter(this.label);
   final String label;
@@ -54,40 +54,40 @@ class ContinueItem {
   bool get isFresh => (progress?.position ?? 0) == 0;
 }
 
-/// الدرس المعروض في بطاقة «أكمل الاستماع»:
-/// الدرس المحمّل في المشغّل، وإلا آخر درس غير مكتمل استُمع إليه،
-/// وإلا أول درس لم يكتمل. null إذا اكتمل الكتاب كله.
-final continueLessonProvider = Provider<ContinueItem?>((ref) {
-  final lessons =
-      ref.watch(lessonsProvider).valueOrNull?.map((i) => i.lesson).toList();
-  if (lessons == null || lessons.isEmpty) return null;
-
+/// آخر درس غير مكتمل استُمع إليه، وإلا أول درس لم يكتمل.
+/// null إذا اكتمل الكتاب كله
+final _unfinishedLessonProvider = Provider<ContinueItem?>((ref) {
+  final lessons = ref.watch(lessonsProvider).valueOrNull ?? const [];
   final progress = ref.watch(progressMapProvider);
-  final current = ref.watch(playerProvider.select((s) => s.currentLesson));
+  final unfinished = [
+    for (final LessonWithProgress(:lesson) in lessons)
+      ContinueItem(lesson: lesson, progress: progress[lesson.id]),
+  ].where((i) => i.progress == null || !isProgressCompleted(i.progress!));
+  final started = unfinished.where((i) => !i.isFresh).toList()
+    ..sort((a, b) => b.progress!.lastPlayed.compareTo(a.progress!.lastPlayed));
+  return started.firstOrNull ?? unfinished.firstOrNull;
+});
 
-  LessonModel? byId(int id) {
-    for (final l in lessons) {
-      if (l.id == id) return l;
-    }
-    return null;
-  }
-
-  LessonModel? pick = current;
-  if (pick == null) {
-    final recent = progress.values
-        .where((p) => !isProgressCompleted(p) && p.position > 0)
-        .toList()
-      ..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed));
-    if (recent.isNotEmpty) pick = byId(recent.first.lessonId);
-  }
-  pick ??= lessons.cast<LessonModel?>().firstWhere(
-    (l) {
-      final p = progress[l!.id];
-      return p == null || !isProgressCompleted(p);
-    },
-    orElse: () => null,
+/// الدرس المعروض في بطاقة «أكمل الاستماع»: الدرس الذي في المشغّل ما لم ينتهِ،
+/// وإلا ما لم يكتمل من غيره
+final continueLessonProvider = Provider<ContinueItem?>((ref) {
+  if (ref.watch(lessonsProvider).valueOrNull == null) return null;
+  final current = ref.watch(
+    playerProvider.select((s) => s.hasEnded ? null : s.currentLesson),
   );
+  if (current == null) return ref.watch(_unfinishedLessonProvider);
+  return ContinueItem(
+    lesson: current,
+    progress: ref.watch(progressMapProvider)[current.id],
+  );
+});
 
-  if (pick == null) return null;
-  return ContinueItem(lesson: pick, progress: progress[pick.id]);
+/// الدرس الذي يسمّيه التذكير. قد يُضغط والتطبيق مغلق، والدرس المكتمل يُفتح
+/// حينها من أوله، فلا يُسمّى ولو بقي منه شيء في المشغّل
+final reminderLessonProvider = Provider<ContinueItem?>((ref) {
+  final item = ref.watch(continueLessonProvider);
+  final progress = item?.progress;
+  return progress != null && isProgressCompleted(progress)
+      ? ref.watch(_unfinishedLessonProvider)
+      : item;
 });

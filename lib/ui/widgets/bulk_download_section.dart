@@ -1,5 +1,5 @@
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
-import 'package:al_daa_wal_dawaa/data/local/download_manager.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/bulk_download_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/download_provider.dart';
@@ -19,7 +19,7 @@ String formatBytes(num bytes) {
   return '${(bytes / mb).round()} م.ب';
 }
 
-/// ما بقي تحميله، وحجمه التقريبي، والمساحة الحرة في الهاتف
+/// ما بقي تحميله، وحجمه، والمساحة الحرة في الهاتف
 @immutable
 class BulkEstimate {
   const BulkEstimate({
@@ -41,13 +41,9 @@ final bulkEstimateProvider = FutureProvider<BulkEstimate>((ref) async {
   final remaining = lessons
       .where((l) => statuses[l.lesson.id] != DownloadStatus.downloaded)
       .toList();
-  final perSecond = await DownloadManager.instance.bytesPerSecond({
-    for (final l in lessons) l.lesson.id: l.lesson.duration,
-  });
-  final seconds = remaining.fold<int>(0, (sum, l) => sum + l.lesson.duration);
   return BulkEstimate(
     count: remaining.length,
-    bytes: (seconds * perSecond).round(),
+    bytes: remaining.fold(0, (sum, l) => sum + l.lesson.sizeBytes),
     freeBytes: await ref.read(deviceServiceProvider).freeBytes(),
   );
 });
@@ -61,8 +57,7 @@ class BulkDownloadSection extends ConsumerWidget {
     final bulk = ref.watch(bulkDownloadProvider);
     final estimate = ref.watch(bulkEstimateProvider).valueOrNull;
     final settings = ref.watch(appSettingsProvider);
-    final muted =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final muted = context.colors.textMuted;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -95,12 +90,17 @@ class BulkDownloadSection extends ConsumerWidget {
                 style: TextStyle(fontSize: 13),
               ),
             ),
-            Switch(
-              value: settings.downloadWifiOnly,
-              onChanged: (on) {
-                ref.read(appSettingsProvider.notifier).setDownloadWifiOnly(on);
-                ref.read(bulkDownloadProvider.notifier).retryNow();
-              },
+            Semantics(
+              label: 'التحميل عبر الواي فاي فقط',
+              child: Switch(
+                value: settings.downloadWifiOnly,
+                onChanged: (on) {
+                  ref
+                      .read(appSettingsProvider.notifier)
+                      .setDownloadWifiOnly(on);
+                  ref.read(bulkDownloadProvider.notifier).retryNow();
+                },
+              ),
             ),
           ],
         ),
@@ -119,7 +119,7 @@ class BulkDownloadSection extends ConsumerWidget {
         ? 'حُمّل ${bulk.done} من ${bulk.total}'
             '${bulk.failed > 0 ? '، وتعذّر ${bulk.failed}' : ''}. '
         : '';
-    return '$last${_lessons(estimate.count)}، نحو ${formatBytes(estimate.bytes)}$free';
+    return '$last${counted(estimate.count, Noun.lesson)}، نحو ${formatBytes(estimate.bytes)}$free';
   }
 
   Future<void> _confirmStart(
@@ -134,7 +134,7 @@ class BulkDownloadSection extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('تحميل الدروس الباقية'),
         content: Text(
-          'سيُحمَّل ${_lessons(estimate.count)}، نحو ${formatBytes(estimate.bytes)}'
+          'سيُحمَّل ${counted(estimate.count, Noun.lesson)}، نحو ${formatBytes(estimate.bytes)}'
           '${free == null ? '' : '، والمتاح في هاتفك ${formatBytes(free)}'}.'
           '${estimate.fits ? '' : '\n\nالمساحة لا تكفي لكل الدروس، فيتوقف التحميل قبل أن تمتلئ.'}'
           '${wifiOnly ? '\n\nيُحمَّل عبر الواي فاي فقط.' : ''}'
@@ -156,13 +156,6 @@ class BulkDownloadSection extends ConsumerWidget {
   }
 }
 
-String _lessons(int n) => switch (n) {
-      1 => 'درس واحد',
-      2 => 'درسان',
-      >= 3 && <= 10 => '$n دروس',
-      _ => '$n درساً',
-    };
-
 class _BulkProgress extends ConsumerWidget {
   const _BulkProgress({required this.state});
 
@@ -171,8 +164,7 @@ class _BulkProgress extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final muted =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final muted = context.colors.textMuted;
     final current = state.currentId;
     final lessonProgress =
         current == null ? 0.0 : ref.watch(downloadProgressProvider(current));

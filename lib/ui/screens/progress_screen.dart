@@ -1,9 +1,9 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/models/book_model.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
-import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/progress_provider.dart';
 import 'package:al_daa_wal_dawaa/ui/screens/book_screen.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/lesson_card.dart';
@@ -13,7 +13,6 @@ import 'package:al_daa_wal_dawaa/ui/widgets/status_bar_scrim.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 /// شاشة التقدم: كم بقي، إحصاءات موجزة، استماع الأسبوع، القراءة، آخر الدروس
 class ProgressScreen extends ConsumerWidget {
@@ -66,18 +65,14 @@ class _Summary extends ConsumerWidget {
     final colors = context.colors;
     final text = Theme.of(context).textTheme;
 
-    final remainingHours = (remaining / 3600).round();
-    final String headline;
-    final String? pace;
-    if (remaining == 0) {
-      headline = 'أتممت الشرح كاملاً، بارك الله فيك';
-      pace = null;
-    } else {
-      headline = 'بقي نحو $remainingHours ساعة لإتمام الشرح';
-      pace = weekSeconds < 60
-          ? 'استمع هذا الأسبوع ونقدّر لك موعد الإتمام'
-          : 'بمعدّل أسبوعك الحالي: نحو ${_paceLabel(remaining, weekSeconds)}';
-    }
+    final timeLeft = remaining < 3600
+        ? counted((remaining / 60).ceil(), Noun.minute, oblique: true)
+        : counted((remaining / 3600).round(), Noun.hour, oblique: true);
+    final pace = remaining == 0
+        ? null
+        : weekSeconds < 60
+            ? 'استمع هذا الأسبوع ونقدّر لك موعد الإتمام'
+            : 'بمعدّل أسبوعك الحالي: نحو ${_paceLabel(remaining, weekSeconds)}';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -95,7 +90,10 @@ class _Summary extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (remaining == 0)
-                  Text(headline, style: text.titleMedium)
+                  Text(
+                    'أتممت الشرح كاملاً، بارك الله فيك',
+                    style: text.titleMedium,
+                  )
                 else
                   Text.rich(
                     TextSpan(
@@ -103,7 +101,7 @@ class _Summary extends ConsumerWidget {
                       children: [
                         const TextSpan(text: 'بقي نحو '),
                         TextSpan(
-                          text: '$remainingHours ساعة',
+                          text: timeLeft,
                           style: TextStyle(color: colors.goldInk),
                         ),
                         const TextSpan(text: ' لإتمام الشرح'),
@@ -128,26 +126,12 @@ class _Summary extends ConsumerWidget {
   /// المدة المتوقعة إن استمر المستمع على معدّل آخر 7 أيام
   static String _paceLabel(int remaining, int weekSeconds) {
     final days = (remaining / (weekSeconds / 7)).ceil();
-    if (days < 14) return _count(days, 'يوم واحد', 'يومان', 'أيام', 'يوماً');
+    if (days < 14) return counted(days, Noun.day, oblique: true);
     final weeks = (days / 7).round();
-    if (weeks < 9) return _count(weeks, '', 'أسبوعان', 'أسابيع', '');
+    if (weeks < 9) return counted(weeks, Noun.week, oblique: true);
     final months = (days / 30).round();
-    if (months < 24) return _count(months, '', 'شهران', 'أشهر', 'شهراً');
-    return _count((days / 365).round(), '', 'سنتان', 'سنوات', 'سنة');
-  }
-
-  /// تمييز العدد بالعربية: 1 مفرد، 2 مثنى، 3–10 جمع، 11 فما فوق مفرد منصوب
-  static String _count(
-    int n,
-    String one,
-    String two,
-    String few,
-    String many,
-  ) {
-    if (n <= 1) return one;
-    if (n == 2) return two;
-    if (n <= 10) return '$n $few';
-    return '$n $many';
+    if (months < 24) return counted(months, Noun.month, oblique: true);
+    return counted((days / 365).round(), Noun.year, oblique: true);
   }
 }
 
@@ -182,10 +166,7 @@ class _StatsRow extends ConsumerWidget {
               divider(),
               _Stat(value: hours.toStringAsFixed(1), label: 'ساعة استماع'),
               divider(),
-              _Stat(
-                value: '$streak',
-                label: streak == 1 ? 'يوم متتالٍ' : 'أيام متتالية',
-              ),
+              _Stat(value: '$streak', label: _streakLabel(streak)),
             ],
           ),
         ),
@@ -193,6 +174,17 @@ class _StatsRow extends ConsumerWidget {
     );
   }
 }
+
+/// تحت عدد الأيام المتتالية، والنعت يتبع المعدود: «يوماً متتالياً»
+String _streakLabel(int days) => switch (days) {
+      0 => 'أيام متتالية',
+      2 => 'يومان متتاليان',
+      _ => switch (days % 100) {
+          >= 3 && <= 10 => 'أيام متتالية',
+          >= 11 => 'يوماً متتالياً',
+          _ => 'يوم متتالٍ',
+        },
+    };
 
 class _Stat extends StatelessWidget {
   const _Stat({required this.value, required this.label});
@@ -399,10 +391,11 @@ class _WeekCardState extends ConsumerState<_WeekCard> {
     if (seconds == 0) return 'لا استماع بعد';
     final minutes = seconds ~/ 60;
     if (minutes == 0) return 'أقل من دقيقة';
-    if (minutes < 60) return '$minutes دقيقة';
+    if (minutes < 60) return counted(minutes, Noun.minute);
     final h = minutes ~/ 60;
     final m = minutes % 60;
-    return m == 0 ? '$h ساعة' : '$h ساعة و$m دقيقة';
+    final hours = counted(h, Noun.hour);
+    return m == 0 ? hours : '$hours و${counted(m, Noun.minute)}';
   }
 }
 
@@ -530,10 +523,7 @@ class _RecentLessons extends ConsumerWidget {
                             style: text.labelMedium
                                 ?.copyWith(color: colors.textMuted),
                           ),
-                          onTap: () {
-                            ref.read(playerProvider.notifier).play(lesson);
-                            context.push('/player/${lesson.id}');
-                          },
+                          onTap: () => openLesson(context, ref, lesson),
                         ),
                   ],
                 );

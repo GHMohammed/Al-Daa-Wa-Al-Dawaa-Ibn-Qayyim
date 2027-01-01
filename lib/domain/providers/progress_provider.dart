@@ -57,7 +57,7 @@ final totalHoursProvider = Provider<double>((ref) {
   return (logged > estimated ? logged : estimated) / 3600.0;
 });
 
-/// الثواني الباقية لإتمام الشرح — بالمدد الحقيقية حين تُعرف، والتقديرية لغيرها
+/// الثواني الباقية لإتمام الشرح
 final remainingSecondsProvider = Provider<int>((ref) {
   final lessons = ref.watch(lessonsProvider).valueOrNull;
   if (lessons == null) return 0;
@@ -66,7 +66,7 @@ final remainingSecondsProvider = Provider<int>((ref) {
   for (final item in lessons) {
     final p = progress[item.lesson.id];
     if (p != null && isProgressCompleted(p)) continue;
-    final total = p?.totalDuration ?? item.lesson.duration;
+    final total = item.lesson.duration;
     remaining += (total - (p?.position ?? 0)).clamp(0, total);
   }
   return remaining;

@@ -104,6 +104,7 @@ abstract final class BackupService {
       bookmarks: await db.getAllBookmarks(),
       notes: portableNotes,
       readingMarks: portableMarks,
+      pages: await db.getAllPages(),
       prefs: {
         for (final key in _prefKeys)
           if (prefs.get(key) case final Object value) key: value,

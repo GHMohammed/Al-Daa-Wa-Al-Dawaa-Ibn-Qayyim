@@ -93,8 +93,7 @@ class VoiceNotePlayer extends StateNotifier<VoicePlayback> {
   }
 
   Future<void> _pauseLesson() async {
-    final lesson = _ref.read(playerProvider);
-    if (lesson.status == PlayerStatus.playing) {
+    if (_ref.read(playerProvider).isActive) {
       await _ref.read(playerProvider.notifier).pause();
     }
   }

@@ -9,6 +9,8 @@ import 'package:al_daa_wal_dawaa/domain/providers/book_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/lessons_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/reading_marks_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/screens/notebook_page_screen.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/page_message.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/quote_card.dart';
 import 'package:al_daa_wal_dawaa/ui/widgets/reading_mark_widgets.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout, kTouchSlop;
@@ -51,6 +53,9 @@ class _ReaderPalette {
   /// الإحالات بين [] — أهدأ من النص، بتباين لا يقل عن 4.5:1
   final Color reference;
   final Color accent;
+
+  /// الذهبي للعناوين: [accent] أفتح من أن يُقرأ نصاً على الورق الفاتح
+  Color get accentInk => dark ? accent : AppPalette.gold700Ink;
   final Color line;
   final Color chip;
   final Color onChip;
@@ -59,7 +64,7 @@ class _ReaderPalette {
   static const light = _ReaderPalette(
     bg: Color(0xFFFBFBF8),
     ink: Color(0xFF1B2A22),
-    muted: Color(0xFF6B7A72),
+    muted: Color(0xFF5E6D65),
     quran: Color(0xFF17694A),
     hadith: Color(0xFF8A5310),
     speech: Color(0xFF1F5E85),
@@ -74,7 +79,7 @@ class _ReaderPalette {
   static const sepia = _ReaderPalette(
     bg: Color(0xFFF4ECDD),
     ink: Color(0xFF3B2F1E),
-    muted: Color(0xFF8A775B),
+    muted: Color(0xFF74634A),
     quran: Color(0xFF2F6B4C),
     hadith: Color(0xFF7E4A0E),
     speech: Color(0xFF285879),
@@ -193,7 +198,12 @@ class ReaderScreen extends ConsumerWidget {
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (e, _) => Scaffold(
         appBar: AppBar(),
-        body: Center(child: Text('تعذّر فتح الكتاب: $e')),
+        body: Center(
+          child: PageMessage(
+            'تعذّر فتح الكتاب',
+            onRetry: () => reopenBook(ref),
+          ),
+        ),
       ),
       data: (index) => _Reader(
         index: index,
@@ -832,6 +842,9 @@ class _ReaderState extends ConsumerState<_Reader> {
                   top: _top,
                   onContents: () => _showContents(context, pal),
                   onSettings: () => _showSettings(context),
+                  // صفحة مربوطة بالموضع الظاهر الآن
+                  onWrite: () =>
+                      openNotebookPage(context, book: _currentPosition()),
                 ),
                 Expanded(
                   child: Listener(
@@ -974,6 +987,7 @@ class _TopBar extends StatelessWidget {
     required this.top,
     required this.onContents,
     required this.onSettings,
+    required this.onWrite,
   });
 
   final _ReaderPalette pal;
@@ -981,6 +995,7 @@ class _TopBar extends StatelessWidget {
   final ValueNotifier<int> top;
   final VoidCallback onContents;
   final VoidCallback onSettings;
+  final VoidCallback onWrite;
 
   @override
   Widget build(BuildContext context) {
@@ -991,12 +1006,7 @@ class _TopBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.arrow_forward_rounded),
-            color: pal.muted,
-            tooltip: 'رجوع',
-            onPressed: () => context.pop(),
-          ),
+          BackButton(color: pal.muted, onPressed: () => context.pop()),
           Expanded(
             child: ValueListenableBuilder<int>(
               valueListenable: top,
@@ -1008,6 +1018,12 @@ class _TopBar extends StatelessWidget {
                 style: TextStyle(color: pal.muted, fontSize: 12.5),
               ),
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit_note_rounded),
+            color: pal.muted,
+            tooltip: 'اكتب في دفتري',
+            onPressed: onWrite,
           ),
           IconButton(
             icon: const Icon(Icons.format_list_bulleted_rounded),
@@ -1124,7 +1140,7 @@ class _ItemView extends StatelessWidget {
           child: Text(
             item.text,
             style: TextStyle(
-              color: pal.accent,
+              color: pal.accentInk,
               fontSize: size * 0.82,
               fontWeight: AppTypography.medium,
               height: 1.5,
@@ -1138,7 +1154,7 @@ class _ItemView extends StatelessWidget {
             '✦  فصل  ✦',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: pal.accent,
+              color: pal.accentInk,
               fontSize: size * 0.85,
               fontWeight: AppTypography.medium,
             ),

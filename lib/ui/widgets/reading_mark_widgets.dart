@@ -67,7 +67,7 @@ Future<void> showReadingMarkNoteEditor(
             maxLines: 8,
             textInputAction: TextInputAction.newline,
             decoration: InputDecoration(
-              hintText: 'اكتب ما استفدته من هذا الموضع',
+              hintText: 'ما الذي استفدته من هذا الموضع؟',
               filled: true,
               fillColor: ctx.colors.accentContainer.withValues(alpha: 0.5),
               border: OutlineInputBorder(

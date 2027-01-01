@@ -55,6 +55,7 @@ abstract final class AppColors {
 class AppColorTokens extends ThemeExtension<AppColorTokens> {
   const AppColorTokens({
     required this.brand,
+    required this.onBrand,
     required this.accent,
     required this.gold,
     required this.onGold,
@@ -79,6 +80,10 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
 
   /// الأخضر الأساسي (أزرار التشغيل، الدروس المكتملة، شريط الإنجاز)
   final Color brand;
+
+  /// الرمز والنص فوق [brand] أو [danger]: داكن في الوضع الداكن لأن لونيهما فيه
+  /// فاتحان، فالأبيض عليهما لا يُقرأ (2.9:1)
+  final Color onBrand;
 
   /// مؤشرات التقدم العامة
   final Color accent;
@@ -122,6 +127,7 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
 
   static const light = AppColorTokens(
     brand: AppPalette.green700,
+    onBrand: AppPalette.white,
     accent: AppPalette.green700,
     gold: AppPalette.gold500,
     onGold: AppPalette.green950,
@@ -146,6 +152,7 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
 
   static const dark = AppColorTokens(
     brand: AppPalette.green400,
+    onBrand: AppPalette.night,
     accent: AppPalette.green400,
     gold: AppPalette.gold400,
     onGold: AppPalette.green900,
@@ -171,6 +178,7 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
   @override
   AppColorTokens copyWith({
     Color? brand,
+    Color? onBrand,
     Color? accent,
     Color? gold,
     Color? onGold,
@@ -194,6 +202,7 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
   }) {
     return AppColorTokens(
       brand: brand ?? this.brand,
+      onBrand: onBrand ?? this.onBrand,
       accent: accent ?? this.accent,
       gold: gold ?? this.gold,
       onGold: onGold ?? this.onGold,
@@ -223,6 +232,7 @@ class AppColorTokens extends ThemeExtension<AppColorTokens> {
     Color l(Color a, Color b) => Color.lerp(a, b, t)!;
     return AppColorTokens(
       brand: l(brand, other.brand),
+      onBrand: l(onBrand, other.onBrand),
       accent: l(accent, other.accent),
       gold: l(gold, other.gold),
       onGold: l(onGold, other.onGold),

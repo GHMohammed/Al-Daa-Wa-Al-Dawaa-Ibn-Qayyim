@@ -29,7 +29,7 @@ class AppConstants {
   static const String dbName = 'al_daa_wal_dawaa.db';
 
   /// v1: progress, downloads — v2: bookmarks, notes — v3: listening_log
-  static const int dbVersion = 6;
+  static const int dbVersion = 7;
 
   static const String tableProgress = 'progress';
   static const String tableDownloads = 'downloads';
@@ -38,16 +38,11 @@ class AppConstants {
   static const String tableListeningLog = 'listening_log';
   static const String tableReadingMarks = 'reading_marks';
   static const String tableTrash = 'trash';
+  static const String tableNotebook = 'notebook_pages';
 
   static const String androidNotificationChannelId =
       'dev.mohammednour.aldaawaldawaa.audio';
   static const String androidNotificationChannelName = 'الداء والدواء';
-
-  /// تقدير حجم الملف بالميغابايت (معدل ~96 كيلوبت/ثانية لملفات MP3 شرح)
-  static double estimateFileSizeMB(int durationSeconds) {
-    const bytesPerSecond = 96 * 1024 / 8;
-    return (durationSeconds * bytesPerSecond) / (1024 * 1024);
-  }
 
   /// تنسيق المدة للعرض (م:ث أو س:د:ث)
   static String formatDuration(Duration duration) {

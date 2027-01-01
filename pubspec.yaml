@@ -15,6 +15,7 @@ dependencies:
   # الصوت
   just_audio: ^0.10.6
   audio_service: ^0.18.15
+  audio_session: ^0.2.4
 
   # إدارة الحالة
   flutter_riverpod: ^2.5.1

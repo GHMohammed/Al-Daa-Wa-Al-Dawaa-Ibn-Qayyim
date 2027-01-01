@@ -1,5 +1,6 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_files.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_format.dart';
 import 'package:al_daa_wal_dawaa/data/backup/backup_service.dart';
@@ -107,8 +108,7 @@ class _SectionLabel extends StatelessWidget {
         style: TextStyle(
           fontSize: 11,
           fontWeight: AppTypography.medium,
-          // فاتح: رمادي متوسط  |  داكن: أبيض شفاف 50%
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5),
+          color: context.colors.textMuted,
           letterSpacing: 0.3,
         ),
       ),
@@ -181,10 +181,6 @@ class _BookCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // النص الثانوي (اسم الشيخ) — شفاف 60% من onSurface
-    final subtitleColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
-
     return _SettingsCard(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,7 +192,7 @@ class _BookCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'شرح كتاب الداء والدواء لابن القيم الجوزية',
+                  'شرح كتاب الداء والدواء لابن قيم الجوزية',
                   style: TextStyle(
                     fontWeight: AppTypography.medium,
                     fontSize: 14,
@@ -208,7 +204,7 @@ class _BookCard extends StatelessWidget {
                   'شرح الشيخ عبد الرزاق بن عبد المحسن البدر',
                   style: TextStyle(
                     fontSize: 12,
-                    color: subtitleColor,
+                    color: context.colors.textMuted,
                     height: 1.4,
                   ),
                 ),
@@ -341,8 +337,7 @@ class _PreferencesCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
-    final mutedColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final mutedColor = context.colors.textMuted;
 
     return _SettingsCard(
       child: Column(
@@ -367,9 +362,12 @@ class _PreferencesCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              Switch(
-                value: settings.autoplayNext,
-                onChanged: notifier.setAutoplayNext,
+              Semantics(
+                label: 'تشغيل الدرس التالي تلقائياً',
+                child: Switch(
+                  value: settings.autoplayNext,
+                  onChanged: notifier.setAutoplayNext,
+                ),
               ),
             ],
           ),
@@ -395,9 +393,12 @@ class _PreferencesCard extends ConsumerWidget {
                   onPressed: () => _pickReminderTime(context, ref),
                   child: Text(reminderTimeLabel(settings.reminderMinutes)),
                 ),
-              Switch(
-                value: settings.reminder,
-                onChanged: (on) => _setReminder(context, ref, on),
+              Semantics(
+                label: 'تذكير يومي',
+                child: Switch(
+                  value: settings.reminder,
+                  onChanged: (on) => _setReminder(context, ref, on),
+                ),
               ),
             ],
           ),
@@ -424,9 +425,12 @@ class _PreferencesCard extends ConsumerWidget {
                     onPressed: () => _pickWirdTime(context, ref),
                     child: Text(reminderTimeLabel(settings.wirdMinutes)),
                   ),
-                Switch(
-                  value: settings.wird,
-                  onChanged: (on) => _setWird(context, ref, on),
+                Semantics(
+                  label: 'فائدة يومية',
+                  child: Switch(
+                    value: settings.wird,
+                    onChanged: (on) => _setWird(context, ref, on),
+                  ),
                 ),
               ],
             ),
@@ -471,12 +475,11 @@ class _StorageCard extends ConsumerWidget {
         statuses.values.where((s) => s == DownloadStatus.downloaded).length;
 
     final storageMb = storageAsync.maybeWhen(
-      data: (mb) => '${mb.toStringAsFixed(1)} MB',
+      data: (mb) => formatBytes(mb * 1024 * 1024),
       orElse: () => '...',
     );
 
-    final subtitleColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final subtitleColor = context.colors.textMuted;
     // لون الـ progress track: شفاف 12% من onSurface
     final trackColor =
         Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.12);
@@ -509,15 +512,11 @@ class _StorageCard extends ConsumerWidget {
       );
       if (confirmed != true || !context.mounted) return;
 
-      final notifier = ref.read(downloadStatusProvider.notifier);
       final ids = statuses.entries
           .where((e) => e.value == DownloadStatus.downloaded)
           .map((e) => e.key)
           .toList();
-      for (final id in ids) {
-        await notifier.deleteLesson(id);
-      }
-      ref.invalidate(storageUsedProvider);
+      await ref.read(downloadStatusProvider.notifier).deleteLessons(ids);
     }
 
     // ── حذف الدروس التي أتممت الاستماع إليها، لتوفير المساحة
@@ -546,21 +545,23 @@ class _StorageCard extends ConsumerWidget {
         ),
       );
       if (confirmed != true || !context.mounted) return;
-      final notifier = ref.read(downloadStatusProvider.notifier);
-      for (final id in completedIds) {
-        await notifier.deleteLesson(id);
-      }
-      ref.invalidate(storageUsedProvider);
+      await ref
+          .read(downloadStatusProvider.notifier)
+          .deleteLessons(completedIds);
     }
 
-    // ── فتح Bottom Sheet إدارة الدروس
-    void showManageSheet() {
-      showModalBottomSheet(
+    // ── فتح Bottom Sheet إدارة الدروس. ما حُذف فيها يُزال من الهاتف عند
+    // إغلاقها، فيبقى «تراجع» متاحاً بلا مهلة
+    Future<void> showManageSheet() async {
+      final downloads = ref.read(downloadStatusProvider.notifier);
+      final removed = <int>{};
+      await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (_) => const _ManageLessonsSheet(),
+        builder: (_) => _ManageLessonsSheet(removed: removed),
       );
+      if (removed.isNotEmpty) await downloads.deleteLessons(removed.toList());
     }
 
     return _SettingsCard(
@@ -608,7 +609,8 @@ class _StorageCard extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'الدروس المحمّلة: $downloadedCount من ${AppConstants.totalLessons} درس',
+            'الدروس المحمّلة: $downloadedCount من '
+            '${counted(AppConstants.totalLessons, Noun.lesson)}',
             style: TextStyle(fontSize: 13, color: subtitleColor),
           ),
           const SizedBox(height: 12),
@@ -671,11 +673,45 @@ class _StorageCard extends ConsumerWidget {
 // Bottom Sheet — قائمة الدروس المحمّلة مع إمكانية الحذف المنفرد
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ManageLessonsSheet extends ConsumerWidget {
-  const _ManageLessonsSheet();
+class _ManageLessonsSheet extends ConsumerStatefulWidget {
+  const _ManageLessonsSheet({required this.removed});
+
+  /// ما حذفه المستخدم ولم يتراجع عنه؛ يُزال من الهاتف بعد إغلاق القائمة
+  final Set<int> removed;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ManageLessonsSheet> createState() =>
+      _ManageLessonsSheetState();
+}
+
+class _ManageLessonsSheetState extends ConsumerState<_ManageLessonsSheet> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onHide: _deleteNow);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// غادر المستخدم التطبيق والقائمة مفتوحة، وقد يُغلقه من هناك: يُزال الآن ما
+  /// كُتب عليه «حُذف»، وإلا بقي على الهاتف
+  void _deleteNow() {
+    if (widget.removed.isEmpty) return;
+    ref
+        .read(downloadStatusProvider.notifier)
+        .deleteLessons(widget.removed.toList());
+    widget.removed.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final removed = widget.removed;
     final statuses = ref.watch(downloadStatusProvider);
     final lessonsAsync = ref.watch(lessonsProvider);
 
@@ -693,10 +729,8 @@ class _ManageLessonsSheet extends ConsumerWidget {
         Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.2);
     final emptyIconColor =
         Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.2);
-    final emptyTextColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5);
-    final subtitleColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5);
+    final emptyTextColor = context.colors.textMuted;
+    final subtitleColor = context.colors.textMuted;
     final colors = context.colors;
 
     return Container(
@@ -740,7 +774,12 @@ class _ManageLessonsSheet extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${downloadedLessons.length} درس',
+                    counted(
+                      downloadedLessons
+                          .where((l) => !removed.contains(l.lesson.id))
+                          .length,
+                      Noun.lesson,
+                    ),
                     style: TextStyle(
                       color: colors.onAccentContainer,
                       fontSize: 12,
@@ -785,13 +824,16 @@ class _ManageLessonsSheet extends ConsumerWidget {
                         const Divider(height: 1, indent: 60),
                     itemBuilder: (_, i) {
                       final item = downloadedLessons[i];
+                      final id = item.lesson.id;
+                      // المحذوف يبقى مكانه، فلا تصيب الضغطة التالية غيره
+                      final gone = removed.contains(id);
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundColor: colors.accentContainer,
                           foregroundColor: colors.onAccentContainer,
                           radius: 18,
                           child: Text(
-                            '${item.lesson.id}',
+                            '$id',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: AppTypography.medium,
@@ -800,33 +842,41 @@ class _ManageLessonsSheet extends ConsumerWidget {
                         ),
                         title: Text(
                           item.lesson.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
+                            color: gone ? colors.textMuted : null,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         subtitle: Text(
-                          AppConstants.formatSeconds(item.lesson.duration),
+                          gone
+                              ? 'حُذف'
+                              : AppConstants.formatSeconds(
+                                  item.lesson.duration,
+                                ),
                           style: TextStyle(
                             fontSize: 11,
                             color: subtitleColor,
                           ),
                         ),
-                        trailing: IconButton(
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            color: colors.danger,
-                            size: 22,
-                          ),
-                          onPressed: () async {
-                            await ref
-                                .read(downloadStatusProvider.notifier)
-                                .deleteLesson(item.lesson.id);
-                            ref.invalidate(storageUsedProvider);
-                          },
-                        ),
+                        trailing: gone
+                            ? TextButton(
+                                onPressed: () =>
+                                    setState(() => removed.remove(id)),
+                                child: const Text('تراجع'),
+                              )
+                            : IconButton(
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: colors.danger,
+                                  size: 22,
+                                ),
+                                tooltip: 'حذف الدرس $id',
+                                onPressed: () =>
+                                    setState(() => removed.add(id)),
+                              ),
                       );
                     },
                   ),
@@ -1008,6 +1058,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
       if (r.notesAdded > 0) _count(r.notesAdded, _noteForms),
       if (r.readingMarksAdded > 0)
         _count(r.readingMarksAdded, _readingMarkForms),
+      if (r.pagesAdded > 0) _count(r.pagesAdded, _pageForms),
       if (r.daysUpdated > 0)
         'سجل ${_count(r.daysUpdated, const [
               '',
@@ -1019,6 +1070,14 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
     ];
     return 'تمت الاستعادة: ${parts.join('، ')}';
   }
+
+  static const _pageForms = [
+    'لا صفحات في الدفتر',
+    'صفحة واحدة في الدفتر',
+    'صفحتان في الدفتر',
+    'صفحات في الدفتر',
+    'صفحة في الدفتر',
+  ];
 
   static const _readingMarkForms = [
     'لا علامات في الكتاب',
@@ -1062,16 +1121,13 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
     return switch (days) {
       0 => 'آخر نسخة: اليوم',
       1 => 'آخر نسخة: أمس',
-      2 => 'آخر نسخة: قبل يومين',
-      <= 10 => 'آخر نسخة: قبل $days أيام',
-      _ => 'آخر نسخة: قبل $days يوماً',
+      _ => 'آخر نسخة: قبل ${counted(days, Noun.day, oblique: true)}',
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final mutedColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final mutedColor = context.colors.textMuted;
     final colors = context.colors;
     final buttonStyle = OutlinedButton.styleFrom(
       foregroundColor: colors.brand,
@@ -1123,7 +1179,7 @@ class _BackupCardState extends ConsumerState<_BackupCard> {
                     const SizedBox(height: 2),
                     Text(
                       'احفظ بياناتك في ملف تضعه حيث تشاء، كالرسائل '
-                      'المحفوظة في تلغرام، واستعدها متى احتجت.',
+                      'المحفوظة في تيليجرام، واستعدها متى احتجت.',
                       style: descStyle,
                     ),
                     const SizedBox(height: 4),
@@ -1198,10 +1254,7 @@ class _AboutCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mutedColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.5);
-    final iconMutedColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4);
+    final mutedColor = context.colors.textMuted;
 
     return _SettingsCard(
       child: Column(
@@ -1233,7 +1286,7 @@ class _AboutCard extends StatelessWidget {
             child: Row(
               children: [
                 const _IconBox(icon: Icons.code_rounded, size: 36),
-                const SizedBox(width: 12),
+                const SizedBox(width: 12, height: AppSizes.minTapTarget),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1259,7 +1312,7 @@ class _AboutCard extends StatelessWidget {
                 Icon(
                   Icons.open_in_new_rounded,
                   size: 16,
-                  color: iconMutedColor,
+                  color: mutedColor,
                 ),
               ],
             ),
@@ -1288,28 +1341,21 @@ class _TrashCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(trashProvider).length;
-    final muted =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6);
+    final muted = context.colors.textMuted;
     return _SettingsCard(
       child: InkWell(
         onTap: () => context.push('/trash'),
         child: Row(
           children: [
             const _IconBox(icon: Icons.delete_outline_rounded, size: 36),
-            const SizedBox(width: 12),
+            const SizedBox(width: 12, height: AppSizes.minTapTarget),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('سلة المحذوفات', style: TextStyle(fontSize: 14)),
                   Text(
-                    switch (count) {
-                      0 => 'فارغة',
-                      1 => 'عنصر واحد',
-                      2 => 'عنصران',
-                      <= 10 => '$count عناصر',
-                      _ => '$count عنصراً',
-                    },
+                    count == 0 ? 'فارغة' : counted(count, Noun.item),
                     style: TextStyle(fontSize: 12, color: muted),
                   ),
                 ],

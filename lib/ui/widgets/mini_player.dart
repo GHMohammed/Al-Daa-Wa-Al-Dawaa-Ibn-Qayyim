@@ -1,6 +1,7 @@
 import 'package:al_daa_wal_dawaa/core/constants/app_constants.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/player_provider.dart';
+import 'package:al_daa_wal_dawaa/ui/widgets/playback_direction.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -101,11 +102,13 @@ class MiniPlayer extends ConsumerWidget {
                   ],
                 ),
               ),
-              LinearProgressIndicator(
-                value: fraction,
-                minHeight: 2,
-                color: colors.gold,
-                backgroundColor: colors.onHeaderTrack,
+              PlaybackDirection(
+                child: LinearProgressIndicator(
+                  value: fraction,
+                  minHeight: 2,
+                  color: colors.gold,
+                  backgroundColor: colors.onHeaderTrack,
+                ),
               ),
             ],
           ),

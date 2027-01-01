@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
+import 'package:al_daa_wal_dawaa/core/utils/arabic_count.dart';
 import 'package:al_daa_wal_dawaa/data/services/notebook_pdf.dart';
 import 'package:al_daa_wal_dawaa/domain/notebook.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/annotations_provider.dart';
@@ -24,13 +25,6 @@ Notebook currentNotebook(WidgetRef ref) => buildNotebook(
       },
       index: ref.read(readerIndexProvider).valueOrNull,
     );
-
-String _items(int n) => switch (n) {
-      1 => 'عنصر واحد',
-      2 => 'عنصران',
-      <= 10 => '$n عناصر',
-      _ => '$n عنصراً',
-    };
 
 /// يعرض خيارات تصدير «دفتر فوائدي»: ملف PDF أو نص
 Future<void> showNotebookSheet(BuildContext context, WidgetRef ref) {
@@ -117,7 +111,7 @@ class _NotebookSheetState extends State<_NotebookSheet> {
             const SizedBox(height: AppSpacing.xxs),
             Text(
               'كل علاماتك وملاحظاتك مرتّبة: الكتاب بفصوله ومعها النص الذي '
-              'علّمته، ثم الدروس بمواضعها — ${_items(nb.count)}. '
+              'علّمته، ثم الدروس بمواضعها — ${counted(nb.count, Noun.item)}. '
               'الملاحظات الصوتية يُذكر عددها فقط.',
               style: text.bodySmall?.copyWith(color: colors.textMuted),
             ),

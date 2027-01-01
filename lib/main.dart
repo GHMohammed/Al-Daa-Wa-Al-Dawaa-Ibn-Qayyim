@@ -3,7 +3,6 @@ import 'package:al_daa_wal_dawaa/core/database/database_init.dart';
 import 'package:al_daa_wal_dawaa/core/router/app_router.dart';
 import 'package:al_daa_wal_dawaa/core/theme/app_theme.dart';
 import 'package:al_daa_wal_dawaa/data/local/database_helper.dart';
-import 'package:al_daa_wal_dawaa/data/remote/update_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/app_audio_handler.dart';
 import 'package:al_daa_wal_dawaa/data/services/reminder_service.dart';
 import 'package:al_daa_wal_dawaa/domain/providers/bulk_download_provider.dart';
@@ -19,7 +18,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,8 +73,6 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
       (_) =>
           unawaited(ref.read(bulkDownloadProvider.notifier).resumeIfActive()),
     );
-    // بعد ثانيتين من بدء التطبيق نتحقق من وجود تحديث
-    Future.delayed(const Duration(seconds: 2), _checkForUpdate);
     unawaited(
       ReminderService.instance.init(
         _openFromNotification,
@@ -121,64 +117,9 @@ class _AlDaaWalDawaaAppState extends ConsumerState<AlDaaWalDawaaApp>
     }
   }
 
-  /// الضغط على التذكير يفتح الدرس (أو علاماتي بعد إتمام الشرح)
   void _openFromNotification(String route) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (route.startsWith('/player/') || route.startsWith('/book/read')) {
-        AppRouter.router.push(route);
-      } else {
-        AppRouter.router.go(route);
-      }
-    });
-  }
-
-  Future<void> _checkForUpdate() async {
-    final info = await UpdateService.checkForUpdate();
-    if (info == null) return;
-
-    // نحصل على السياق من المتصفح العام
-    final ctx = AppRouter.navigatorKey.currentContext;
-    if (ctx == null || !mounted || !ctx.mounted) return;
-
-    _showUpdateDialog(ctx, info);
-  }
-
-  void _showUpdateDialog(BuildContext ctx, UpdateInfo info) {
-    showDialog<void>(
-      context: ctx,
-      barrierDismissible: false,
-      builder: (_) => AlertDialog(
-        title: const Text('يوجد تحديث جديد'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('الإصدار الجديد: ${info.version}'),
-            if (info.notes.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(info.notes),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('لاحقاً'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              if (info.apkUrl.isNotEmpty) {
-                final uri = Uri.parse(info.apkUrl);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              }
-            },
-            child: const Text('تحديث الآن'),
-          ),
-        ],
-      ),
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => AppRouter.openNotification(route),
     );
   }
 

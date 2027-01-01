@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:al_daa_wal_dawaa/data/local/download_manager.dart';
 import 'package:al_daa_wal_dawaa/data/models/lesson_model.dart';
 import 'package:al_daa_wal_dawaa/data/remote/archive_service.dart';
 import 'package:al_daa_wal_dawaa/data/services/device_service.dart';
@@ -151,21 +150,19 @@ class BulkDownloadNotifier extends StateNotifier<BulkDownloadState> {
         if (remaining.isEmpty) return _finish();
 
         final lesson = remaining.first;
-        final bytesPerSecond = await DownloadManager.instance.bytesPerSecond({
-          for (final l in remaining) l.id: l.duration,
-        });
         final wait = bulkWaitFor(
           network: await _device.network(),
           wifiOnly: _ref.read(appSettingsProvider).downloadWifiOnly,
           freeBytes: await _device.freeBytes(),
-          neededBytes: (lesson.duration * bytesPerSecond).round(),
+          neededBytes: lesson.sizeBytes,
         );
         if (!mounted || !state.active) return;
         if (wait != BulkWait.none) {
           state = state.copyWith(wait: wait, currentId: () => null);
           // لا مساحة: ينتظر حتى يفرّغ المستخدم ويعود للتطبيق، لا فحص دوري
           if (wait != BulkWait.space) {
-            _timer = Timer(const Duration(seconds: 15), () => unawaited(_run()));
+            _timer =
+                Timer(const Duration(seconds: 15), () => unawaited(_run()));
           }
           return;
         }
